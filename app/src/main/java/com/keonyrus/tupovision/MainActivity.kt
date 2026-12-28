@@ -231,6 +231,7 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
     }
     Text(state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     Text(state.cameraStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (state.running) Text(state.audioStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.phase == Phase.CAPTURING || state.phase == Phase.CONNECTING || state.phase == Phase.THINKING) {
       LinearProgressIndicator(Modifier.fillMaxWidth())
     }
@@ -243,6 +244,19 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
     }
     if (state.running) {
       val listening = state.phase == Phase.LISTENING
+      if (state.phase == Phase.REVIEWING || state.pendingTranscript.isNotBlank()) {
+        Text("Check what I heard", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(value = state.pendingTranscript, onValueChange = Engine::editPendingTranscript,
+            label = { Text("Recognized question") }, modifier = Modifier.fillMaxWidth(),
+            enabled = state.phase == Phase.REVIEWING, maxLines = 4)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(onClick = Engine::retryPending, modifier = Modifier.weight(1f),
+              enabled = state.phase == Phase.REVIEWING) { Text("Repeat") }
+          Button(onClick = Engine::confirmPending, modifier = Modifier.weight(1f),
+              enabled = state.phase == Phase.REVIEWING && state.pendingTranscript.isNotBlank()) { Text("Send") }
+        }
+        Text("Say “send” to confirm or “repeat” to try again.", style = MaterialTheme.typography.bodySmall)
+      }
       OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
           label = { Text("Type a question (optional)") }, enabled = listening, maxLines = 3)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,9 +265,9 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
         Button(onClick = { Engine.submit(draft, true); draft = "" },
             modifier = Modifier.weight(1.6f), enabled = listening) { Text("Ask with photo") }
       }
-      Text("Say “take a photo and describe this” or tap Ask with photo. Ordinary questions use voice only. The glasses' camera indicator remains active during capture.",
+      Text("Say “photo” by itself, or tap Ask with photo. Ordinary questions never activate the camera. The glasses’ capture indicator remains active.",
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      if (state.wakeWord.isNotBlank()) Text("Start voice requests with “${state.wakeWord}”.",
+      if (state.wakeWord.isNotBlank()) Text("Start ordinary voice questions with “${state.wakeWord}”.",
           style = MaterialTheme.typography.bodySmall)
     }
   }
@@ -355,12 +369,19 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
   var diagnostics by rememberSaveable { mutableStateOf(false) }
   Panel("Voice & speech") {
     Toggle("Glasses microphone", state.glassesMic, !state.running, Engine::setGlassesMic)
+    Text("If Bluetooth speech is inaccurate, turn this off to try your phone microphone.", style = MaterialTheme.typography.bodySmall)
+    Toggle("Confirm voice questions before sending", state.reviewVoice, !state.running, Engine::setReviewVoice)
+    Text("Uncertain transcripts still require confirmation. The exact command “photo” requests one still directly.", style = MaterialTheme.typography.bodySmall)
     Text("Speech speed: ${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.bodyMedium)
     Slider(value = state.speechRate, onValueChange = Engine::setSpeechRate, valueRange = 0.5f..1.3f)
     OutlinedTextField(value = state.language, onValueChange = Engine::setLanguage, singleLine = true,
         enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Language (e.g. en-IN)") })
     OutlinedTextField(value = state.wakeWord, onValueChange = Engine::setWakeWord, singleLine = true,
         modifier = Modifier.fillMaxWidth(), label = { Text("Optional voice wake word") })
+  }
+  Panel("Camera") {
+    Toggle("Full-resolution photos (slower)", state.fullResolution, !state.running, Engine::setFullResolution)
+    Text("Standard resolution is the default for faster transfers. Both options capture a single still.", style = MaterialTheme.typography.bodySmall)
   }
   Panel("Advanced") {
     TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced options" else "Show advanced options") }
