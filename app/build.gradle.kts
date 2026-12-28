@@ -20,7 +20,7 @@ android {
     minSdk = 31
     targetSdk = 36
     versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-    versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
 
     // Meta Wearables Device Access Toolkit. With Developer Mode switched on in the Meta AI app the
     // SDK skips attestation, so both values stay "0". A published build needs the real values from
