@@ -1,6 +1,6 @@
 # Meta Vision
 
-Independent Android fork of [Tupo Vision](https://github.com/KeonyRus/tupo_vision) for voice questions and **explicitly requested still photos** from compatible Meta AI glasses.
+Independent Android fork of [Tupo Vision](https://github.com/KeonyRus/tupo_vision) for hands-free questions, on-demand photos and optional continuous video from compatible Meta AI glasses.
 
 ## Download
 
@@ -11,32 +11,36 @@ Use this fork's [latest release](https://github.com/soumyadippal04/meta_vision/r
 - Android 12 (API 31) or later, compatible glasses and current glasses firmware.
 - Pair your glasses with Meta AI. Enable Developer Mode in Meta AI and install Device Access Toolkit if offered, then link from Meta Vision.
 - Grant Nearby Devices, microphone, and Meta AI camera permission.
-- Select ChatGPT and authorize an eligible plan, or select Gemini and save your Google AI Studio API key. Gemini uses the standard multimodal API and Android speech recognition/text-to-speech, not Gemini Live. The model ID is editable.
-- Start a conversation. Say **photo** by itself to request one still, or type a question and choose **Ask with photo**. A sentence containing “photo” does not activate the camera. Ordinary voice questions are text-only; if enabled, their wake word must be at the beginning. Review voice transcripts (on by default) by saying “send” or “repeat”, or edit them on screen. Set language to `en-IN` for Indian English.
+- Choose ChatGPT and sign in, or choose Gemini and save your Google AI Studio key. Choose the camera mode under **Settings → Camera** while stopped.
+- Start the conversation. Wait for **Listening**, then speak normally. Final questions go directly to the assistant without a Send or Repeat prompt. Set the speech language to `en-IN` for Indian English. A configured wake word goes before commands and questions in standard modes.
 
-## Photo-only architecture
+## Voice commands
 
-Both providers use the same official DAT standalone Photo capability. For an explicit photo request, the app stops speech recognition, releases Bluetooth call audio, opens a fresh camera session through the official SDK, requests one photo (standard resolution by default; full resolution is optional), closes the camera and session, and restores the audio route. It uses separate connection, readiness and transfer timeouts; one setup retry is allowed only before a capture request. Then it sends an upright, bounded JPEG with the question. There is no continuous video stream, periodic photo loop, old-frame cache or video fallback; a failed capture is reported without sending a stale or missing image as if it were a photo. Normal firmware capture indicators, camera permissions and device safeguards are not altered. The app does not save photos to the gallery or disk; the latest preview is held in memory and cleared on a new turn/stop. Your selected AI provider processes the image and question under its terms.
+- **Photo**, **take a photo**, **take a picture**, or **take a photo and read the label** acquire an image locally before asking the assistant. An image failure ends that turn without sending an empty request.
+- **What's in front of me?**, **what can you see?**, and **read this page** use the current view. Mentioning a photo in a general question does not start a camera session.
+- Say **stop conversation** while listening, or use Stop in the app or its ongoing notification. Clear the optional wake word for direct commands. Very low-confidence ordinary speech is ignored. Speech recognition can still make mistakes.
 
-The newer standalone API is experimental and device/firmware support varies. Actual operation must be checked on physical glasses; if unsupported or obstructed, the app does not bypass the restriction.
+## Camera modes
 
-## Interface
+**Photos on request (default)** uses Meta's standalone Photo capability for explicit photo and view requests only. The app briefly releases Bluetooth call audio, captures one image, closes the session and restores audio. Setup can retry once before capture. There is no video fallback. Full resolution is optional.
 
-- Home: simple assistant and connection state, Start/Stop, typed or spoken question, explicitly request photo, latest answer and photo preview.
-- Settings: switch providers, select model, microphone, recognition language, transcript confirmation, photo resolution, speech speed, optional wake word. Advanced gesture settings and diagnostic logs are collapsed by default.
-- Light/dark theme follows the system. Android 12 minimum retained; lowering it would require changing the Meta SDK and Bluetooth audio APIs.
+**Continuous video** restores the original glasses-to-phone stream. Tap **Start with video**. ChatGPT or standard Gemini receives a recent frame with each question. Explicit photo requests use the in-stream photo API. Stale frames expire after two seconds. If interrupted or paused by the glasses, the session ends. Restart from Home. The experimental music gesture is limited to photo mode.
 
-## Build
+**Gemini Live** is a second opt-in under Continuous video when Gemini is selected. Tap **Start Gemini Live** to share live microphone audio and up to one JPEG frame per second with Google. The model answers directly about the live view. This mode uses the latest frame for visual questions and does not run the separate Android photo command parser or wake word filter. API usage charges can apply. Turn it off to use standard Gemini and on-device command routing.
 
-JDK 17 and Android SDK 36. Run `./gradlew assembleDebug`. GitHub Actions on this fork publishes an APK on successful main branch builds. Standalone Photo is an experimental DAT API and is not available for production publishing via Meta's normal release channels.
+All modes use Meta's camera permission and normal capture indicators. The app keeps images in memory and does not write photos or video to the gallery. The selected provider processes the data you share. Stream settings are remembered, with both off on first use. Changing providers or toggling continuous video resets Gemini Live.
 
-### Hardware acceptance checks
+## Gemini availability
 
-1. Start, wait while listening, ask ordinary voice/text questions: no camera request.
-2. Say “photo” alone: confirm the normal device capture indicator and exactly one preview/result. Say a sentence containing photo and check that it does not capture. Repeat several times, keeping the camera unobstructed.
-   Verify that uncertain or incorrect transcripts are reviewed and can be corrected before sending.
-3. Ask a follow-up voice question without a photo: no new capture.
-4. Disconnect or deny camera permission: a capture fails, with no alternate video access.
-5. Repeat for ChatGPT and Gemini; check audio, speech rate, Stop, and re-link on Android 12 and a recent Android version.
+Standard Gemini retries transient server errors up to twice with increasing delays and respects Retry-After. On repeated HTTP 503 from the default model the final attempt uses `gemini-3.5-flash-lite` on the same Google account. A custom model stays selected. The same image and request body are reused. Wrong keys and exhausted quotas do not trigger retries. Long server delays are reported instead of holding the mic indefinitely. Live sessions use separate bounded reconnects.
 
-Original project is MIT-licensed; see LICENSE. This fork is not affiliated with Meta, OpenAI or Google.
+## Build and verify
+
+JDK 17 and Android SDK 36. Run `./gradlew testDebugUnitTest assembleDebug`. Successful main builds publish the APK in GitHub Releases. Unit tests use simulated HTTP responses without real credentials. Physical glasses and a provider account are needed to verify audio, camera, streaming, and inference end to end. Standalone capture is experimental and requires compatible firmware.
+
+1. With video off, ask an ordinary question, say “take a photo”, then ask “what's in front of me?”. Confirm two single captures, normal indicators, previews, and no transcript review.
+2. Test a denied or interrupted capture. No earlier image should be reused.
+3. Turn on continuous video, check the notification and frame per question, then stop. Confirm the indicator goes out. Repeat for each provider.
+4. If using Gemini Live, verify audio, live view, and stop from both the app and notification. Return to photos and confirm no stream starts.
+
+Original project is MIT-licensed. See LICENSE. This fork is not affiliated with Meta, OpenAI or Google.
