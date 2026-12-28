@@ -1,6 +1,6 @@
 package com.keonyrus.tupovision
 
-import android.util.Base64
+import java.util.Base64
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,7 +48,7 @@ object Responses {
               .put("type", "input_image")
               .put(
                   "image_url",
-                  "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP),
+                  "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg),
               ),
       )
     }
