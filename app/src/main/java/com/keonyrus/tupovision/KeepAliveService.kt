@@ -24,6 +24,7 @@ class KeepAliveService : Service() {
     private const val TAG = "TupoVision"
     private const val CHANNEL_ID = "conversation"
     private const val NOTIFICATION_ID = 1001
+    private const val ACTION_END_SESSION = "com.keonyrus.tupovision.END_SESSION"
     private const val ACTION_STOP = "com.keonyrus.tupovision.STOP"
     private const val WAKELOCK_TAG = "TupoVision::Conversation"
     // Backstop for a leaked lock; the normal release is in releaseWakeLock().
@@ -57,7 +58,11 @@ class KeepAliveService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    if (intent?.action == ACTION_STOP) {
+    if (intent?.action == ACTION_END_SESSION) {
+      Engine.stop()
+      if (Engine.state.value.standby) return START_NOT_STICKY
+    }
+    if (intent?.action == ACTION_STOP || intent?.action == ACTION_END_SESSION) {
       releaseWakeLock()
       stopForeground(STOP_FOREGROUND_REMOVE)
       stopSelf()
@@ -99,9 +104,18 @@ class KeepAliveService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    val end = PendingIntent.getService(this, 1, Intent(this, KeepAliveService::class.java)
+        .setAction(ACTION_END_SESSION), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val state = Engine.state.value
+    val label = when {
+      state.running && state.geminiLive -> "Sharing audio and video with Gemini Live"
+      state.running && state.streaming -> "Glasses video stream active"
+      else -> "Voice conversation active or on standby"
+    }
     return Notification.Builder(this, CHANNEL_ID)
         .setContentTitle("Meta Vision is running")
-        .setContentText("Voice conversation active or on standby")
+        .setContentText(label)
+        .addAction(Notification.Action.Builder(null, "Stop conversation", end).build())
         .setSmallIcon(R.drawable.ic_stat)
         .setOngoing(true)
         .setContentIntent(open)
