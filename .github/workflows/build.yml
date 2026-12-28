@@ -52,7 +52,16 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build.log
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          reports = [ET.parse(p).getroot() for p in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
+          if not reports:
+              raise SystemExit("Missing unit-test reports")
+          for report in reports:
+              print("Unit tests", report.get("name"), report.get("tests"), "failures", report.get("failures"), "errors", report.get("errors"))
+          PY
 
       - name: Remove signing key from the runner
         if: always()
