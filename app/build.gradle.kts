@@ -71,4 +71,6 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.mwdat.core)
   implementation(libs.mwdat.camera)
+  testImplementation("junit:junit:4.13.2")
+  testImplementation("org.json:json:20240303")
 }
