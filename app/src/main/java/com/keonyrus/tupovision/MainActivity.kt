@@ -207,7 +207,7 @@ private fun Screen(
         Provider(state, onSignIn)
         Preferences(state, onCopyLog, onNotificationAccess)
       } else {
-        Conversation(state, ready, onStart, onSettings = { settings = true })
+        Conversation(state, ready, onStart)
         if (!ready && !state.running) {
           if (!connected) Devices(state, onGrantPermissions, onInstallMetaAi, onRegister, onUnregister)
           if (!accountReady) Provider(state, onSignIn)
@@ -219,44 +219,46 @@ private fun Screen(
 }
 
 @Composable
-private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, onSettings: () -> Unit) {
+private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit) {
   var draft by rememberSaveable { mutableStateOf("") }
   Panel {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-      Text(if (state.liveMode) "Gemini" else "ChatGPT",
+      Text(if (state.geminiLive) "Gemini Live" else if (state.liveMode) "Gemini" else "ChatGPT",
           style = MaterialTheme.typography.titleMedium)
-      Text("Still photos only", style = MaterialTheme.typography.labelMedium,
+      Text(if (state.streaming) "Continuous video" else "Photos on request", style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.primary)
     }
     Text(state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     Text(state.cameraStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.running) Text(state.audioStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (state.requestStatus.isNotBlank()) Text(state.requestStatus, style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary)
+    if (!state.running && state.streaming) {
+      Text(if (state.geminiLive) "The glasses will share live audio and video frames with Google until you stop."
+          else "Video will stream to your phone until you stop. Each question includes a current image.",
+          style = MaterialTheme.typography.bodySmall)
+    }
     if (state.phase == Phase.CAPTURING || state.phase == Phase.CONNECTING || state.phase == Phase.THINKING) {
       LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     Button(onClick = { if (state.running) Engine.stop() else onStart() },
         enabled = state.running || ready, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-      Text(if (state.running) "Stop conversation" else "Start conversation")
+      Text(when {
+        state.running -> "Stop conversation"
+        state.geminiLive -> "Start Gemini Live"
+        state.streaming -> "Start with video"
+        else -> "Start conversation"
+      })
     }
     if (!ready && !state.running) {
       Text("Finish setup below to start.", style = MaterialTheme.typography.bodySmall)
     }
-    if (state.running) {
+    if (state.running && state.geminiLive) {
+      Text("Ask about the live view. Say “stop conversation” or use Stop to end sharing.",
+          style = MaterialTheme.typography.bodySmall)
+    } else if (state.running) {
       val listening = state.phase == Phase.LISTENING
-      if (state.phase == Phase.REVIEWING || state.pendingTranscript.isNotBlank()) {
-        Text("Check what I heard", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = state.pendingTranscript, onValueChange = Engine::editPendingTranscript,
-            label = { Text("Recognized question") }, modifier = Modifier.fillMaxWidth(),
-            enabled = state.phase == Phase.REVIEWING, maxLines = 4)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(onClick = Engine::retryPending, modifier = Modifier.weight(1f),
-              enabled = state.phase == Phase.REVIEWING) { Text("Repeat") }
-          Button(onClick = Engine::confirmPending, modifier = Modifier.weight(1f),
-              enabled = state.phase == Phase.REVIEWING && state.pendingTranscript.isNotBlank()) { Text("Send") }
-        }
-        Text("Say “send” to confirm or “repeat” to try again.", style = MaterialTheme.typography.bodySmall)
-      }
       OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.fillMaxWidth(),
           label = { Text("Type a question (optional)") }, enabled = listening, maxLines = 3)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,9 +267,9 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
         Button(onClick = { Engine.submit(draft, true); draft = "" },
             modifier = Modifier.weight(1.6f), enabled = listening) { Text("Ask with photo") }
       }
-      Text("Say “photo” by itself, or tap Ask with photo. Ordinary questions never activate the camera. The glasses’ capture indicator remains active.",
+      Text("Say “photo”, “take a photo”, “what’s in front of me?” or “stop conversation”.",
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      if (state.wakeWord.isNotBlank()) Text("Start ordinary voice questions with “${state.wakeWord}”.",
+      if (state.wakeWord.isNotBlank()) Text("Start voice commands with “${state.wakeWord}”.",
           style = MaterialTheme.typography.bodySmall)
     }
   }
@@ -282,8 +284,8 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
         Text(state.question)
       }
       state.frame?.let {
-        Text("Photo attached", style = MaterialTheme.typography.labelMedium)
-        Image(it.asImageBitmap(), contentDescription = "The requested still photo",
+        Text(if (state.geminiLive) "Live preview" else "Image attached", style = MaterialTheme.typography.labelMedium)
+        Image(it.asImageBitmap(), contentDescription = "Image shared with the assistant",
             modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp), contentScale = ContentScale.Fit)
       }
       if (state.answer.isNotBlank()) {
@@ -337,10 +339,10 @@ private fun Provider(state: UiState, onSignIn: () -> Unit) {
             visualTransformation = PasswordVisualTransformation())
         Button(onClick = { Engine.setGeminiKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save key") }
       }
-      OutlinedTextField(value = state.geminiModel, onValueChange = Engine::setGeminiModel,
+      if (!state.geminiLive) OutlinedTextField(value = state.geminiModel, onValueChange = Engine::setGeminiModel,
           label = { Text("Gemini model") }, singleLine = true, enabled = !state.running,
           modifier = Modifier.fillMaxWidth())
-      Text("Uses your Google AI Studio API key. Each turn sends text and, only if requested, one still image.",
+      Text(if (state.geminiLive) "Gemini Live uses your Google AI Studio key and live audio." else "If the default Gemini model stays busy, the final retry uses Flash-Lite.",
           style = MaterialTheme.typography.bodySmall)
     } else {
       Status(state.signedIn, if (state.signedIn) "ChatGPT plan connected" else "Connect your ChatGPT plan")
@@ -370,29 +372,47 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
   Panel("Voice & speech") {
     Toggle("Glasses microphone", state.glassesMic, !state.running, Engine::setGlassesMic)
     Text("If Bluetooth speech is inaccurate, turn this off to try your phone microphone.", style = MaterialTheme.typography.bodySmall)
-    Toggle("Confirm voice questions before sending", state.reviewVoice, !state.running, Engine::setReviewVoice)
-    Text("Uncertain transcripts still require confirmation. The exact command “photo” requests one still directly.", style = MaterialTheme.typography.bodySmall)
-    Text("Speech speed: ${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.bodyMedium)
-    Slider(value = state.speechRate, onValueChange = Engine::setSpeechRate, valueRange = 0.5f..1.3f)
-    OutlinedTextField(value = state.language, onValueChange = Engine::setLanguage, singleLine = true,
-        enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Language (e.g. en-IN)") })
-    OutlinedTextField(value = state.wakeWord, onValueChange = Engine::setWakeWord, singleLine = true,
-        modifier = Modifier.fillMaxWidth(), label = { Text("Optional voice wake word") })
+    if (state.geminiLive) Text("Gemini Live controls voice speed and listens directly. Android wake words apply in standard mode.",
+        style = MaterialTheme.typography.bodySmall)
+    if (!state.geminiLive) {
+      Text("Speech speed: ${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.bodyMedium)
+      Slider(value = state.speechRate, onValueChange = Engine::setSpeechRate, valueRange = 0.5f..1.3f)
+      OutlinedTextField(value = state.language, onValueChange = Engine::setLanguage, singleLine = true,
+          enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Language (e.g. en-IN)") })
+      OutlinedTextField(value = state.wakeWord, onValueChange = Engine::setWakeWord, singleLine = true,
+          enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Optional voice wake word") })
+    }
   }
   Panel("Camera") {
-    Toggle("Full-resolution photos (slower)", state.fullResolution, !state.running, Engine::setFullResolution)
-    Text("Standard resolution is the default for faster transfers. Both options capture a single still.", style = MaterialTheme.typography.bodySmall)
+    Toggle("Continuous video", state.streaming, !state.running, Engine::setStreaming)
+    if (state.streaming) {
+      Text("Video streams from the glasses to your phone during the conversation. Each question sends an image to the assistant. The camera indicator stays active.",
+          style = MaterialTheme.typography.bodySmall)
+      if (state.liveMode) {
+        Toggle("Gemini Live", state.shareLive, !state.running, Engine::setShareLive)
+        Text("Shares microphone audio and up to one video frame per second with Google throughout the session. API charges may apply.",
+            style = MaterialTheme.typography.bodySmall)
+      }
+    } else {
+      Text("The camera opens for photo commands and direct questions about the view. Ordinary questions use text only.",
+          style = MaterialTheme.typography.bodySmall)
+      Toggle("Full-resolution photos (slower)", state.fullResolution, !state.running, Engine::setFullResolution)
+    }
+    if (state.running) Text("Stop the conversation to change camera settings.", style = MaterialTheme.typography.bodySmall)
   }
   Panel("Advanced") {
     TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced options" else "Show advanced options") }
     if (advanced) {
-      Toggle("Standby gesture (experimental)", state.standby, true, Engine::setStandby)
-      if (!state.mediaAccess) OutlinedButton(onClick = notificationAccess) { Text("Allow notification access") }
-      OutlinedTextField(value = state.triggerPackage, onValueChange = Engine::setTriggerPackage,
-          enabled = !state.standby, singleLine = true, modifier = Modifier.fillMaxWidth(),
-          label = { Text("Standby music app") })
-      Text("Optional: starts/stops the voice conversation using your existing music gesture. It never starts the camera.",
-          style = MaterialTheme.typography.bodySmall)
+      if (state.streaming) Text("Start video from Home. Standby gestures are available in photo mode.", style = MaterialTheme.typography.bodySmall)
+      else {
+        Toggle("Standby gesture (experimental)", state.standby, true, Engine::setStandby)
+        if (!state.mediaAccess) OutlinedButton(onClick = notificationAccess) { Text("Allow notification access") }
+        OutlinedTextField(value = state.triggerPackage, onValueChange = Engine::setTriggerPackage,
+            enabled = !state.standby, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Standby music app") })
+        Text("Optional: starts/stops the voice conversation using your existing music gesture. It never starts the camera.",
+            style = MaterialTheme.typography.bodySmall)
+      }
     }
     HorizontalDivider()
     TextButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide diagnostics" else "Show diagnostics") }
