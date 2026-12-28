@@ -100,8 +100,8 @@ class KeepAliveService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     return Notification.Builder(this, CHANNEL_ID)
-        .setContentTitle("Tupo Vision is running")
-        .setContentText("In a conversation, or on standby for a gesture")
+        .setContentTitle("Meta Vision is running")
+        .setContentText("Voice conversation active or on standby")
         .setSmallIcon(R.drawable.ic_stat)
         .setOngoing(true)
         .setContentIntent(open)
