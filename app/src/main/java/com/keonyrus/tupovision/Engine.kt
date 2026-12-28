@@ -16,8 +16,6 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.selectors.DeviceSelector
-import com.meta.wearable.dat.core.session.DeviceSession
-import com.meta.wearable.dat.core.session.DeviceSessionState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
@@ -30,6 +28,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +49,7 @@ enum class Phase(val label: String) {
   IDLE("Stopped"),
   CONNECTING("Connecting"),
   LISTENING("Listening"),
+  REVIEWING("Review speech"),
   CAPTURING("Taking photo"),
   THINKING("Thinking"),
   SPEAKING("Speaking"),
@@ -80,7 +81,12 @@ data class UiState(
     val speechRate: Float = 0.85f,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val wakeWord: String = "",
-    val language: String = "en-US",
+    val language: String = "en-IN",
+    val audioStatus: String = "Microphone idle",
+    val reviewVoice: Boolean = true,
+    val fullResolution: Boolean = false,
+    val pendingTranscript: String = "",
+    val confidence: Float? = null,
     /** True: Gemini API. False: ChatGPT plan. Both use the same still-photo workflow. */
     val liveMode: Boolean = false,
     val geminiKeySet: Boolean = false,
@@ -120,9 +126,9 @@ object Engine {
   // Glasses
   private var wearablesReady = false
   private val selector: DeviceSelector by lazy { AutoDeviceSelector() }
-  private var session: DeviceSession? = null
-  private val sessionJobs = ArrayList<Job>()
-  private var sessionStarted = false
+  private var startJob: Job? = null
+  private var closingTurn: Job? = null
+  private var listenJob: Job? = null
   private var serviceStarted = false
 
   // Voice
@@ -146,7 +152,9 @@ object Engine {
           speechRate = prefs.getFloat("speech_rate", 0.85f).coerceIn(0.5f, 1.3f),
           geminiModel = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL,
           wakeWord = prefs.getString("wake_word", "") ?: "",
-          language = prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag(),
+          language = prefs.getString("language", "en-IN") ?: "en-IN",
+          reviewVoice = prefs.getBoolean("review_voice", true),
+          fullResolution = prefs.getBoolean("full_resolution", false),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
           liveMode = prefs.getBoolean("live_mode", false),
           triggerPackage =
@@ -324,6 +332,16 @@ object Engine {
     prefs().edit().putBoolean("glasses_mic", value).apply()
   }
 
+  fun setReviewVoice(value: Boolean) {
+    update { it.copy(reviewVoice = value) }
+    prefs().edit().putBoolean("review_voice", value).apply()
+  }
+
+  fun setFullResolution(value: Boolean) {
+    update { it.copy(fullResolution = value) }
+    prefs().edit().putBoolean("full_resolution", value).apply()
+  }
+
   fun setSpeechRate(value: Float) {
     val rate = value.coerceIn(0.5f, 1.3f)
     update { it.copy(speechRate = rate) }
@@ -457,7 +475,9 @@ object Engine {
       return
     }
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null) }
-    scope.launch {
+    startJob = scope.launch {
+      closingTurn?.join()
+      closingTurn = null
       var granted = false
       Wearables.checkPermissionStatus(Permission.CAMERA)
           .onSuccess { status ->
@@ -488,7 +508,7 @@ object Engine {
       } catch (e: Exception) {
         log("Could not start background mode: ${e.message}")
       }
-      openSession()
+      startVoice()
     }
   }
 
@@ -498,64 +518,18 @@ object Engine {
     shutdown()
   }
 
-  private fun openSession() {
-    Wearables.createSession(selector)
-        .fold(
-            onSuccess = { created ->
-              session = created
-              // Subscribe before start() so no transition is missed.
-              sessionJobs +=
-                  scope.launch { created.state.collect { if (session === created) onSessionState(it) } }
-              sessionJobs +=
-                  scope.launch {
-                    created.errors.collect { error ->
-                      log("Session error: ${error.description}")
-                      update { it.copy(error = "Glasses: ${error.description}") }
-                    }
-                  }
-              created.start()
-            },
-            onFailure = { error, _ ->
-              fail("Could not open a session with the glasses: ${error.description}")
-              shutdown()
-            },
-        )
-  }
-
-  private fun onSessionState(value: DeviceSessionState) {
-    update { it.copy(sessionState = value.toString()) }
-    when (value) {
-      DeviceSessionState.STARTED -> {
-        sessionStarted = true
-        if (_state.value.running && !voiceActive) startVoice()
-      }
-      DeviceSessionState.PAUSED -> {
-        sessionStarted = false
-        pauseVoice("The glasses paused the session")
-      }
-      DeviceSessionState.STOPPED -> {
-        if (_state.value.running) {
-          log("The glasses ended the session")
-          shutdown()
-        }
-      }
-      else -> Unit
-    }
-  }
-
   private fun shutdown() {
     voiceActive = false
-    turnJob?.cancel()
+    startJob?.cancel()
+    startJob = null
+    listenJob?.cancel()
+    listenJob = null
+    turnJob?.let { closingTurn = it; it.cancel() }
     turnJob = null
     stt?.destroy()
     stt = null
     tts?.stop()
     AudioRouter.disable(app)
-    sessionJobs.forEach { it.cancel() }
-    sessionJobs.clear()
-    runCatching { session?.stop() }
-    session = null
-    sessionStarted = false
     history.clear()
     // In standby the service stays up, waiting for the next gesture.
     if (serviceStarted && !_state.value.standby) {
@@ -569,6 +543,9 @@ object Engine {
           partial = "",
           sessionState = "—",
           cameraStatus = "Camera off",
+          audioStatus = "Microphone idle",
+          pendingTranscript = "",
+          confidence = null,
           frame = null,
       )
     }
@@ -576,49 +553,49 @@ object Engine {
 
   // ---- conversation: voice side ----
 
-  private fun startVoice() {
-    if (voiceActive) return
-    voiceActive = true
-    scope.launch {
-      val settings = _state.value
-      val routed = settings.glassesMic && AudioRouter.enable(app)
-      if (settings.glassesMic && !routed) {
-        log("Glasses microphone unavailable over Bluetooth, using the phone microphone")
-      }
-      if (!voiceActive) return@launch
-
-      val speech = tts ?: Tts(app) { ok -> if (!ok) log("Text-to-speech failed to start") }.also { tts = it }
-      withTimeoutOrNull(3000) { while (!speech.ready) delay(50) }
-      if (!speech.configure(speechLanguage(), routed, settings.speechRate)) {
-        log("The phone has no text-to-speech voice for ${speechLanguage()}")
-      }
-
-      val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
-      if (!recognizer.isAvailable()) {
-        fail("This phone has no speech recognition service")
-        shutdown()
-        return@launch
-      }
-      if (voiceActive) listen()
+  private suspend fun restoreAudio() {
+    val settings = _state.value
+    val routed = try {
+      settings.glassesMic && AudioRouter.enable(app)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      log("Bluetooth audio setup failed: ${e.message}")
+      AudioRouter.disable(app)
+      false
+    }
+    if (!voiceActive) return
+    update { it.copy(audioStatus = if (routed) "Glasses audio connected" else if (settings.glassesMic) "Phone microphone (fallback)" else "Phone microphone") }
+    if (settings.glassesMic && !routed) log("Glasses audio unavailable; using phone audio")
+    val speech = tts ?: Tts(app) { ok -> if (!ok) log("Text-to-speech failed to start") }.also { tts = it }
+    withTimeoutOrNull(3000) { while (!speech.ready) delay(50) }
+    if (!speech.configure(speechLanguage(), routed, settings.speechRate)) {
+      log("The phone has no text-to-speech voice for ${speechLanguage()}")
     }
   }
 
-  private fun pauseVoice(reason: String) {
+  private suspend fun startVoice() {
+    if (voiceActive) return
+    voiceActive = true
+    restoreAudio()
     if (!voiceActive) return
-    voiceActive = false
-    turnJob?.cancel()
-    turnJob = null
-    stt?.cancel()
-    tts?.stop()
-    // Free the hands-free link so music can play through the glasses while paused.
-    AudioRouter.disable(app)
-    log(reason)
-    update { it.copy(phase = Phase.PAUSED, partial = "", cameraStatus = "Camera off") }
+    val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
+    if (!recognizer.isAvailable()) {
+      fail("This phone has no speech recognition service")
+      shutdown()
+      return
+    }
+    listen()
   }
 
   private fun listen() {
     if (!voiceActive) return
-    update { it.copy(phase = Phase.LISTENING, partial = "", cameraStatus = "Camera off") }
+    listenJob?.cancel()
+    listenJob = null
+    update {
+      it.copy(phase = if (it.pendingTranscript.isNotBlank()) Phase.REVIEWING else Phase.LISTENING,
+          partial = "", cameraStatus = "Camera off", sessionState = "Camera closed")
+    }
     try {
       stt?.start(speechLanguage())
     } catch (e: Exception) {
@@ -628,11 +605,13 @@ object Engine {
   }
 
   private fun speechLanguage(): String =
-      _state.value.language.ifBlank { Locale.getDefault().toLanguageTag() }
+      _state.value.language.ifBlank { "en-IN" }
 
   private fun listenAfter(delayMs: Long) {
-    scope.launch {
+    listenJob?.cancel()
+    listenJob = scope.launch {
       delay(delayMs)
+      listenJob = null
       if (voiceActive && turnJob?.isActive != true) listen()
     }
   }
@@ -645,16 +624,16 @@ object Engine {
           update { it.copy(partial = text) }
         }
 
-        override fun onFinal(text: String) {
+        override fun onFinal(text: String, confidence: Float?) {
           errorStreak = 0
-          onUtterance(text)
+          onUtterance(text, confidence)
         }
 
         override fun onError(code: Int) {
           when (code) {
             // Nobody spoke: just listen again.
             SpeechRecognizer.ERROR_NO_MATCH,
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listenAfter(150)
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listenAfter(350)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
               stt?.cancel()
               listenAfter(500)
@@ -672,44 +651,120 @@ object Engine {
         }
       }
 
-  private fun onUtterance(text: String) {
+  /** Only a complete, final, standalone "photo" result can request the camera. */
+  private fun command(text: String): String =
+      text.trim().trim('.', ',', '!', '?', ' ', '…').lowercase(Locale.ROOT)
+
+  private fun onUtterance(text: String, confidence: Float?) {
     if (!voiceActive || turnJob?.isActive == true) return
     val heard = text.trim()
     if (heard.isEmpty()) {
-      listen()
+      listenAfter(350)
+      return
+    }
+    log("Speech result: confidence=" + (confidence?.let { "%.2f".format(Locale.US, it) } ?: "unavailable"))
+    if (command(heard) == "photo") {
+      if (confidence != null && confidence < 0.55f) {
+        speakThenListen("I didn't catch that clearly. Please say photo again.")
+      } else {
+        update { it.copy(pendingTranscript = "", confidence = null, phase = Phase.LISTENING) }
+        submit("Describe this photo and read any visible text accurately.", true)
+      }
+      return
+    }
+    if (_state.value.phase == Phase.REVIEWING) {
+      if (confidence != null && confidence < 0.55f) {
+        speakThenListen("I didn't catch that. Say send or repeat.")
+      } else when (command(heard)) {
+        "send", "confirm" -> confirmPending()
+        "repeat", "cancel" -> retryPending()
+        else -> speakThenListen("Say send or repeat.")
+      }
       return
     }
     var question = heard
     val wakeWord = _state.value.wakeWord.trim()
     if (wakeWord.isNotEmpty()) {
-      // With a wake word set, everything that does not contain it is ignored.
-      val index = heard.lowercase().indexOf(wakeWord.lowercase())
-      if (index < 0) {
-        listen()
+      val prefix = Regex("^" + Regex.escape(wakeWord) + """(?:[\s,.!?]+|$)""", RegexOption.IGNORE_CASE)
+      val match = prefix.find(heard)
+      if (match == null) {
+        listenAfter(350)
         return
       }
-      val after = (index + wakeWord.length).coerceAtMost(heard.length)
-      question = heard.substring(after).trim().trimStart(',', '.', '!', '?', ' ')
+      question = heard.substring(match.range.last + 1).trim()
       if (question.isEmpty()) {
-        listen()
+        listenAfter(350)
         return
       }
     }
-    // A photo is never inferred from ordinary speech: the user requests it explicitly.
-    val command = Regex("""^(?:please\s+)?take (?:a )?photo\b[\s,.!?]*(?:and\b[\s,.!?]*)?""", RegexOption.IGNORE_CASE)
-    val match = command.find(question)
-    val askForPhoto = match != null
-    val prompt = if (match != null) question.substring(match.range.last + 1).trim()
-        .ifEmpty { "Describe this photo." } else question
-    submit(prompt, askForPhoto)
+    // No partial transcripts or guessed words are ever sent to the AI.
+    if (_state.value.reviewVoice || confidence == null || confidence < 0.65f) {
+      update { it.copy(pendingTranscript = question, confidence = confidence, partial = "") }
+      speakThenListen("I heard: $question. Say send or repeat.")
+    } else {
+      submit(question, false)
+    }
+  }
+
+  private fun speakThenListen(message: String) {
+    stt?.cancel()
+    listenJob?.cancel()
+    update { it.copy(phase = Phase.SPEAKING, partial = "") }
+    turnJob = scope.launch {
+      tts?.speak(message)
+      awaitSpeechEnd()
+      if (voiceActive) listen()
+    }
+  }
+
+  fun editPendingTranscript(text: String) {
+    if (_state.value.phase == Phase.REVIEWING) update { it.copy(pendingTranscript = text) }
+  }
+
+  fun confirmPending() {
+    if (_state.value.phase != Phase.REVIEWING || turnJob?.isActive == true) return
+    val question = _state.value.pendingTranscript.trim()
+    if (question.isEmpty()) return
+    update { it.copy(pendingTranscript = "", confidence = null, phase = Phase.LISTENING) }
+    submit(question, false)
+  }
+
+  fun retryPending() {
+    if (_state.value.phase != Phase.REVIEWING || turnJob?.isActive == true) return
+    stt?.cancel()
+    update { it.copy(pendingTranscript = "", confidence = null, partial = "", phase = Phase.LISTENING) }
+    speakThenListen("Please say your question again.")
   }
 
   fun submit(question: String, withPhoto: Boolean) {
-    if (!_state.value.running || !voiceActive || !sessionStarted ||
+    if (!_state.value.running || !voiceActive ||
         _state.value.phase != Phase.LISTENING || turnJob?.isActive == true) return
     if (question.isBlank() && !withPhoto) return
+    listenJob?.cancel()
     stt?.cancel()
     turnJob = scope.launch { runTurn(question.trim().ifEmpty { "Describe this photo." }, withPhoto) }
+  }
+
+  /** Release the Bluetooth call route and start a fresh, official still-camera session. */
+  private suspend fun captureRequestedPhoto(): ByteArray {
+    stt?.destroy()
+    AudioRouter.disable(app)
+    update { it.copy(audioStatus = "Audio paused for photo", sessionState = "Opening camera") }
+    try {
+      delay(750)
+      val image = StillCapture.take(selector, _state.value.fullResolution) { stage ->
+        log(stage)
+        update { it.copy(cameraStatus = stage, sessionState = stage) }
+      }
+      return withContext(Dispatchers.Default) {
+        Frames.photoToJpeg(image) ?: error("The photo could not be decoded")
+      }
+    } finally {
+      if (voiceActive && currentCoroutineContext().isActive) {
+        update { it.copy(cameraStatus = "Camera off", sessionState = "Camera closed", audioStatus = "Reconnecting audio") }
+        restoreAudio()
+      }
+    }
   }
 
   private suspend fun runTurn(question: String, withPhoto: Boolean) {
@@ -729,17 +784,13 @@ object Engine {
 
     val jpeg = if (withPhoto) {
       try {
-        val activeSession = session ?: error("Glasses not connected")
-        val image = StillCapture.take(activeSession)
-        withContext(Dispatchers.Default) {
-          Frames.photoToJpeg(image) ?: error("The photo could not be decoded")
-        }
+        captureRequestedPhoto()
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        fail("Still photo failed: ${e.message ?: "Unknown error"}. No video fallback.")
+        fail("Photo unavailable: ${e.message ?: "Unknown error"}. Keep the glasses connected and camera unobstructed, then say photo again.")
         update { it.copy(cameraStatus = "Camera off", phase = Phase.SPEAKING) }
-        tts?.speak("I couldn't take a photo. Please check your glasses and try again.")
+        tts?.speak("I couldn't take a photo. Check your glasses, then say photo again.")
         awaitSpeechEnd()
         listen()
         return
@@ -851,9 +902,9 @@ object Engine {
   /** Listening must not start while the answer is still playing, or it would hear itself. */
   private suspend fun awaitSpeechEnd() {
     val speech = tts ?: return
-    delay(150)
-    while (speech.isSpeaking) delay(100)
-    delay(250)
+    delay(200)
+    if (withTimeoutOrNull(180_000L) { while (speech.isSpeaking) delay(100); true } != true) speech.stop()
+    delay(350)
   }
 
   private fun instructions(hasImage: Boolean): String {
