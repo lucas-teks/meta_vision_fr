@@ -1,0 +1,150 @@
+package com.keonyrus.tupovision
+
+import com.keonyrus.tupovision.Commands.Action
+import com.keonyrus.tupovision.Commands.ImageSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConversationTest {
+  @Test fun photoCommandsUseCameraEvenWithoutConfidenceScores() {
+    for (phrase in listOf("photo", "Take a photo.", "TAKE  A PHOTO!", "Please take a picture",
+        "Click a photo", "can you take a photo?", "snap a photo please", "take a photo of this")) {
+      val request = Commands.spoken(phrase, "", null)
+      assertEquals(phrase, Action.PHOTO, request.action)
+      assertEquals(ImageSource.STILL, request.source(false))
+      assertEquals(ImageSource.STREAM_PHOTO, request.source(true))
+      assertEquals(Commands.DEFAULT_PHOTO, request.prompt)
+    }
+  }
+
+  @Test fun preserveActualQuestionAfterPhotoCommand() {
+    val request = Commands.parse("Take a photo and read the label.")
+    assertEquals(Action.PHOTO, request.action)
+    assertEquals("read the label", request.prompt)
+  }
+
+  @Test fun directVisualRequestsAttachImage() {
+    for (phrase in listOf("what's in front of me", "What’s in front of me?", "what is in front of me",
+        "What can you see?", "read this page", "What am I looking at?")) {
+      val request = Commands.spoken(phrase, "", 0.9f)
+      assertEquals(phrase, Action.LOOK, request.action)
+      assertEquals(ImageSource.STILL, request.source(false))
+      assertEquals(ImageSource.FRAME, request.source(true))
+    }
+  }
+
+  @Test fun ordinaryQuestionsDoNotStartTheCamera() {
+    for (text in listOf("How do I take a photo?", "don't take a photo", "photosynthesis",
+        "What is a photograph?", "What was in the last photo?", "Tell me a joke")) {
+      val request = Commands.spoken(text, "", null)
+      assertEquals(text, Action.QUESTION, request.action)
+      assertEquals(ImageSource.NONE, request.source(false))
+      assertEquals(ImageSource.FRAME, request.source(true))
+    }
+  }
+
+  @Test fun wakeWordAndHandsFreeStop() {
+    assertEquals(Action.IGNORE, Commands.spoken("take a photo", "Vision", null).action)
+    assertEquals(Action.PHOTO, Commands.spoken("Vision, take a photo!", "vision", null).action)
+    assertEquals(Action.STOP, Commands.spoken("Stop conversation.", "", null).action)
+    assertEquals(Action.IGNORE, Commands.spoken("... ", "", null).action)
+    assertEquals(Action.IGNORE, Commands.spoken("a a uh", "", 0.15f).action)
+  }
+
+  @Test fun chatGptGetsAnImageAndAnAnalysisPrompt() {
+    val request = Commands.spoken("take a photo", "", null)
+    val body = Responses.buildBody("test", "act", emptyList(), request.prompt, byteArrayOf(1,2,3), null)
+    val parts = body.getJSONArray("input").getJSONObject(0).getJSONArray("content")
+    assertEquals(Commands.DEFAULT_PHOTO, parts.getJSONObject(0).getString("text"))
+    assertEquals("input_image", parts.getJSONObject(1).getString("type"))
+    assertEquals("data:image/jpeg;base64,AQID", parts.getJSONObject(1).getString("image_url"))
+  }
+
+  @Test fun videoAndLiveSharingAreOffByDefault() {
+    assertFalse(UiState().streaming)
+    assertFalse(UiState(liveMode = true, streaming = true).geminiLive)
+    assertFalse(UiState(liveMode = true, shareLive = true).geminiLive)
+    assertFalse(UiState(streaming = true, shareLive = true).geminiLive)
+    assertTrue(UiState(liveMode = true, streaming = true, shareLive = true).geminiLive)
+  }
+
+  // OkHttp interceptor returns synthetic responses locally. No connection to an external API.
+  private class Fake(vararg val codes: Int, val after: String? = null) {
+    val models = mutableListOf<String>()
+    val bodies = mutableListOf<String>()
+    val delays = mutableListOf<Long>()
+    private val http = OkHttpClient.Builder().addInterceptor { chain ->
+      val req = chain.request()
+      val i = models.size
+      models += req.url.pathSegments.last().substringBefore(':')
+      bodies += Buffer().apply { req.body!!.writeTo(this) }.readUtf8()
+      val code = codes.getOrElse(i) { 400 }
+      Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("synthetic")
+          .apply { after?.let { header("Retry-After", it) } }
+          .body((if (code == 200) """{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}""" else "{}").toResponseBody())
+          .build()
+    }.build()
+
+    suspend fun generate(model: String = DEFAULT_GEMINI_MODEL, wait: suspend (Long) -> Unit = { delays.add(it) }): String =
+        GeminiClient(http, wait).generate("test-key", model, "instructions", emptyList(),
+            "read this", byteArrayOf(1,2,3))
+  }
+
+  @Test fun retries503WithoutRecapturingOrChangingRequest() = runBlocking {
+    val fake = Fake(503, 503, 200)
+    assertEquals("ok", fake.generate())
+    assertEquals(listOf(DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, "gemini-3.5-flash-lite"), fake.models)
+    assertEquals(1, fake.bodies.distinct().size)
+    assertEquals("AQID", JSONObject(fake.bodies.first()).getJSONArray("contents").getJSONObject(0)
+        .getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData").getString("data"))
+    assertTrue(fake.delays[0] in 1000L..1350L)
+    assertTrue(fake.delays[1] in 2000L..2350L)
+  }
+
+  @Test fun respectsRetryAfterAndCustomModel() = runBlocking {
+    val fake = Fake(503, 503, 200, after = "5")
+    assertEquals("ok", fake.generate("models/other-model"))
+    assertEquals(listOf(5000L, 5000L), fake.delays)
+    assertEquals(listOf("other-model"), fake.models.distinct())
+  }
+
+  @Test fun neverRetriesInvalidCredentialsOrQuota() = runBlocking {
+    for (code in listOf(400,401,403,404,429)) {
+      val fake = Fake(code, 200)
+      val failure = runCatching { fake.generate() }.exceptionOrNull()
+      assertEquals(code, (failure as ApiException).status)
+      assertEquals(1, fake.models.size)
+    }
+  }
+
+  @Test fun unavailableServiceHasBoundedRetries() = runBlocking {
+    val fake = Fake(503, 503, 503, 200)
+    val failure = runCatching { fake.generate() }.exceptionOrNull()
+    assertEquals(503, (failure as ApiException).status)
+    assertEquals(3, fake.models.size)
+    val longWait = Fake(503, 200, after = "90")
+    assertTrue(runCatching { longWait.generate() }.isFailure)
+    assertEquals(1, longWait.models.size)
+  }
+
+  @Test fun stoppingDuringBackoffCancelsPendingRequest() = runBlocking {
+    val fake = Fake(503, 200)
+    val waiting = CompletableDeferred<Unit>()
+    val job = launch { fake.generate { waiting.complete(Unit); awaitCancellation() } }
+    withTimeout(5000) { waiting.await() }
+    job.cancelAndJoin()
+    assertEquals(1, fake.models.size)
+  }
+}
