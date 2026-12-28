@@ -12,98 +12,93 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Speech recognition for one utterance at a time. All calls and callbacks are on the main thread,
- * which is what SpeechRecognizer requires.
- */
+/** One recognition request at a time. A generation token drops late callbacks from canceled turns. */
 class Stt(private val context: Context, private val callbacks: Callbacks) {
   interface Callbacks {
     fun onSpeechStart()
-
     fun onPartial(text: String)
-
-    fun onFinal(text: String)
-
+    fun onFinal(text: String, confidence: Float?)
     fun onError(code: Int)
   }
 
   private var recognizer: SpeechRecognizer? = null
-  // False once the current utterance has been delivered or cancelled, so late callbacks are dropped.
+  private var generation = 0L
   private var active = false
 
   fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
   fun start(languageTag: String) {
-    val current =
-        recognizer
-            ?: SpeechRecognizer.createSpeechRecognizer(context).also {
-              it.setRecognitionListener(listener)
-              recognizer = it
-            }
-    val intent =
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-          putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-          putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-          // A hint only; recognizers are free to ignore it.
-          putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-        }
+    destroy()
+    val token = ++generation
+    val current = SpeechRecognizer.createSpeechRecognizer(context)
+    recognizer = current
+    current.setRecognitionListener(listener(token))
+    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+      putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+      putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+      putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+      putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+      putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+      // Hint to avoid chopping off words during a brief natural pause.
+      putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+      putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+    }
     active = true
-    current.startListening(intent)
+    try {
+      current.startListening(intent)
+    } catch (e: Exception) {
+      destroy()
+      throw e
+    }
   }
 
-  fun cancel() {
-    active = false
-    recognizer?.cancel()
-  }
+  fun cancel() = destroy()
 
   fun destroy() {
     active = false
-    recognizer?.destroy()
+    generation += 1
+    val previous = recognizer
     recognizer = null
+    runCatching { previous?.cancel() }
+    runCatching { previous?.destroy() }
   }
 
   private fun firstResult(bundle: Bundle?): String =
       bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
 
-  private val listener =
-      object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
-
-        override fun onBeginningOfSpeech() {
-          if (active) callbacks.onSpeechStart()
-        }
-
-        override fun onRmsChanged(rmsdB: Float) {}
-
-        override fun onBufferReceived(buffer: ByteArray?) {}
-
-        override fun onEndOfSpeech() {}
-
-        override fun onError(error: Int) {
-          if (!active) return
-          active = false
-          callbacks.onError(error)
-        }
-
-        override fun onResults(results: Bundle?) {
-          if (!active) return
-          active = false
-          callbacks.onFinal(firstResult(results))
-        }
-
-        override fun onPartialResults(partialResults: Bundle?) {
-          if (active) callbacks.onPartial(firstResult(partialResults))
-        }
-
-        override fun onEvent(eventType: Int, params: Bundle?) {}
-      }
+  private fun listener(token: Long) = object : RecognitionListener {
+    private fun current() = active && token == generation
+    override fun onReadyForSpeech(params: Bundle?) {}
+    override fun onBeginningOfSpeech() { if (current()) callbacks.onSpeechStart() }
+    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
+    override fun onEndOfSpeech() {}
+    override fun onError(error: Int) {
+      if (!current()) return
+      active = false
+      callbacks.onError(error)
+    }
+    override fun onResults(results: Bundle?) {
+      if (!current()) return
+      active = false
+      // Never choose a lower-ranked result just because it resembles a camera command.
+      val score = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+          ?.firstOrNull()?.takeIf { it.isFinite() && it in 0f..1f }
+      callbacks.onFinal(firstResult(results), score)
+    }
+    override fun onPartialResults(partialResults: Bundle?) {
+      if (current()) callbacks.onPartial(firstResult(partialResults))
+    }
+    override fun onEvent(eventType: Int, params: Bundle?) {}
+  }
 }
 
 /** The phone's text-to-speech engine, fed sentence by sentence as the answer streams in. */
@@ -113,6 +108,7 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
     private set
 
   private var counter = 0
+  private val pending = ConcurrentHashMap.newKeySet<String>()
   private val engine: TextToSpeech
 
   init {
@@ -121,6 +117,14 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
           ready = status == TextToSpeech.SUCCESS
           onReady(ready)
         }
+    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+      override fun onStart(utteranceId: String?) {}
+      override fun onDone(utteranceId: String?) { if (utteranceId != null) pending.remove(utteranceId) }
+      @Deprecated("Required by Android")
+      override fun onError(utteranceId: String?) { if (utteranceId != null) pending.remove(utteranceId) }
+      override fun onError(utteranceId: String?, errorCode: Int) { if (utteranceId != null) pending.remove(utteranceId) }
+      override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId != null) pending.remove(utteranceId) }
+    })
   }
 
   /** Returns false when the engine has no voice for this language. */
@@ -142,19 +146,23 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
   fun setRate(value: Float) { if (ready) engine.setSpeechRate(value.coerceIn(0.5f, 1.3f)) }
 
   fun speak(text: String) {
+    if (!ready) return
     counter += 1
-    engine.speak(text, TextToSpeech.QUEUE_ADD, null, "utterance-$counter")
+    val id = "utterance-$counter"
+    pending.add(id)
+    if (engine.speak(text, TextToSpeech.QUEUE_ADD, null, id) == TextToSpeech.ERROR) pending.remove(id)
   }
 
   val isSpeaking: Boolean
-    get() = engine.isSpeaking
+    get() = pending.isNotEmpty() || engine.isSpeaking
 
   fun stop() {
     engine.stop()
+    pending.clear()
   }
 
   fun shutdown() {
-    engine.stop()
+    stop()
     engine.shutdown()
   }
 }
@@ -164,7 +172,7 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
  * link, and while that link is up the answer plays through it too.
  */
 object AudioRouter {
-  private const val ROUTE_TIMEOUT_MS = 3000L
+  private const val ROUTE_TIMEOUT_MS = 5500L
   private const val KEEP_ALIVE_RATE = 16000
   private var routed = false
   private var previousMode = AudioManager.MODE_NORMAL
@@ -172,6 +180,7 @@ object AudioRouter {
   @Volatile private var keepAliveToken: Any? = null
 
   private var onHeadset = false
+  private var headsetId: Int? = null
 
   val isRouted: Boolean
     get() = routed
@@ -214,13 +223,20 @@ object AudioRouter {
 
   /** Returns true when microphone and speaker are now on a Bluetooth headset. */
   suspend fun enable(context: Context): Boolean {
-    if (routed) return true
+    if (routed && onHeadset) return true
+    if (routed) disable(context)
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     val headset =
         runCatching {
-              audio.availableCommunicationDevices.firstOrNull {
+              audio.availableCommunicationDevices.filter {
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                     it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+              }.let { devices ->
+                // Prefer the glasses over an unrelated headset or car audio device.
+                devices.firstOrNull { d ->
+                  val name = d.productName.toString().lowercase(Locale.ROOT)
+                  "ray-ban" in name || "ray ban" in name || "rayban" in name || "meta" in name
+                } ?: devices.singleOrNull()
               }
             }
             .getOrNull() ?: return false
@@ -233,15 +249,20 @@ object AudioRouter {
             }
             .getOrDefault(false)
     startKeepAlive()
-    val connected =
-        accepted &&
-            withTimeoutOrNull(ROUTE_TIMEOUT_MS) {
-              while (audio.communicationDevice?.type != headset.type) delay(100)
-              true
-            } == true
-    if (!connected) disable(context)
-    onHeadset = connected
-    return connected
+    var connected = false
+    try {
+      connected = accepted && withTimeoutOrNull(ROUTE_TIMEOUT_MS) {
+        while (audio.communicationDevice?.id != headset.id) delay(100)
+        // Let the Bluetooth microphone settle before starting recognition.
+        delay(450)
+        audio.communicationDevice?.id == headset.id
+      } == true
+      onHeadset = connected
+      headsetId = if (connected) headset.id else null
+      return connected
+    } finally {
+      if (!connected) disable(context)
+    }
   }
 
   fun disable(context: Context) {
@@ -252,6 +273,7 @@ object AudioRouter {
     runCatching { audio.mode = previousMode }
     routed = false
     onHeadset = false
+    headsetId = null
   }
 
   /**
