@@ -5,62 +5,114 @@ import com.meta.wearable.dat.camera.removeCamera
 import com.meta.wearable.dat.camera.photo.types.PhotoQuality
 import com.meta.wearable.dat.camera.photo.types.PhotoResolution
 import com.meta.wearable.dat.camera.photo.types.PhotoState
-import com.meta.wearable.dat.core.session.DeviceSession
+import com.meta.wearable.dat.core.Wearables
+import com.meta.wearable.dat.core.selectors.DeviceSelector
 import com.meta.wearable.dat.core.session.DeviceSessionState
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Exactly one standalone still per explicit request using the official DAT Photo API.
- * No Stream instance, video subscription, cached frame, automatic retry or video fallback.
- * Device camera permission, capture indication and all firmware privacy checks remain intact.
+ * One explicit still request through Meta's official standalone Photo API.
+ * A camera session is separate from Bluetooth call audio, and always cleaned up.
+ * Setup timeouts may retry once BEFORE a capture is requested. Never retry a submitted
+ * capture, never collect video frames, and never change permissions or device safeguards.
  */
 object StillCapture {
-  suspend fun take(session: DeviceSession): ByteArray {
-    check(session.state.value == DeviceSessionState.STARTED) { "Glasses are not ready" }
-    val camera = session.addCamera().getOrNull()
-        ?: error("Camera unavailable. Check camera permission and firmware.")
+  private val lock = Mutex()
+  private class SetupTimeout(message: String) : IllegalStateException(message)
+
+  suspend fun take(selector: DeviceSelector, fullResolution: Boolean, status: (String) -> Unit): ByteArray =
+      lock.withLock {
+        try {
+          once(selector, fullResolution, status)
+        } catch (_: SetupTimeout) {
+          status("Reconnecting camera (one setup retry)")
+          delay(1500)
+          once(selector, fullResolution, status)
+        }
+      }
+
+  private suspend fun once(selector: DeviceSelector, fullResolution: Boolean, status: (String) -> Unit): ByteArray {
+    status("Connecting to glasses camera")
+    val session = Wearables.createSession(selector).getOrNull()
+        ?: error("Glasses camera session unavailable. Check connection and permission.")
     try {
-      val photo = camera.photo
-      try {
-        return withTimeoutOrNull(35_000L) {
-          coroutineScope {
-            // Subscribe before requesting a capture; do not consume an older image.
-            val image = async(start = CoroutineStart.UNDISPATCHED) { photo.photoStream.first() }
-            val failure = async(start = CoroutineStart.UNDISPATCHED) { photo.errors.first() }
+      return coroutineScope {
+        val sessionError = async(start = CoroutineStart.UNDISPATCHED) { session.errors.first() }
+        val connected = async(start = CoroutineStart.UNDISPATCHED) {
+          session.state.first { it == DeviceSessionState.STARTED }
+        }
+        try {
+          session.start()
+          withTimeoutOrNull(15_000L) {
+            select<Unit> {
+              connected.onAwait { }
+              sessionError.onAwait { error("Camera connection: ${it.description}") }
+            }
+          } ?: throw SetupTimeout("Glasses camera connection timed out")
+          status("Preparing still camera")
+          val camera = session.addCamera().getOrNull()
+              ?: error("Still camera unavailable. Check the glasses' camera permission and firmware.")
+          try {
+            val photo = camera.photo
             try {
+              val photoError = async(start = CoroutineStart.UNDISPATCHED) { photo.errors.first() }
               val ready = async(start = CoroutineStart.UNDISPATCHED) {
                 photo.state.first { it == PhotoState.STARTED }
               }
+              val image = async(start = CoroutineStart.UNDISPATCHED) { photo.photoStream.first() }
               try {
-                select<Unit> {
-                  ready.onAwait { }
-                  failure.onAwait { error("Camera setup: $it") }
-                }
+                withTimeoutOrNull(15_000L) {
+                  select<Unit> {
+                    ready.onAwait { }
+                    photoError.onAwait { error("Still camera setup: $it") }
+                    sessionError.onAwait { error("Camera connection: ${it.description}") }
+                  }
+                } ?: throw SetupTimeout("Still camera did not become ready")
+                status("Taking one photo")
+                withTimeoutOrNull(45_000L) {
+                  photo.capturePhoto(
+                      if (fullResolution) PhotoResolution.FULL else PhotoResolution.MEDIUM,
+                      PhotoQuality.HIGH,
+                  )
+                  status("Waiting for still photo")
+                  select<ByteArray> {
+                    image.onAwait { it.imageData }
+                    photoError.onAwait { error("Still photo failed: $it") }
+                    sessionError.onAwait { error("Camera connection: ${it.description}") }
+                  }
+                } ?: error("Photo transfer timed out after capture request")
               } finally {
                 ready.cancel()
-              }
-              photo.capturePhoto(PhotoResolution.FULL, PhotoQuality.HIGH)
-              select<ByteArray> {
-                image.onAwait { it.imageData }
-                failure.onAwait { error("Camera capture: $it") }
+                image.cancel()
+                photoError.cancel()
               }
             } finally {
-              image.cancel()
-              failure.cancel()
+              runCatching { photo.stop() }
             }
+          } finally {
+            runCatching { camera.stop() }
+            runCatching { session.removeCamera() }
           }
-        } ?: error("Photo capture timed out")
-      } finally {
-        runCatching { photo.stop() }
+        } finally {
+          connected.cancel()
+          sessionError.cancel()
+        }
       }
     } finally {
-      runCatching { camera.stop() }
-      runCatching { session.removeCamera() }
+      withContext(NonCancellable) {
+        runCatching { session.stop() }
+        withTimeoutOrNull(3000) { session.state.first { it == DeviceSessionState.STOPPED } }
+      }
     }
   }
 }
