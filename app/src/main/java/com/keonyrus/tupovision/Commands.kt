@@ -3,7 +3,15 @@ package com.keonyrus.tupovision
 /** Final transcripts and typed questions share one camera-intent parser. */
 object Commands {
   enum class Action { IGNORE, STOP, QUESTION, PHOTO, LOOK }
-  data class Request(val action: Action, val prompt: String = "")
+  enum class ImageSource { NONE, STILL, STREAM_PHOTO, FRAME }
+  data class Request(val action: Action, val prompt: String = "") {
+    fun source(streaming: Boolean): ImageSource = when (action) {
+      Action.PHOTO -> if (streaming) ImageSource.STREAM_PHOTO else ImageSource.STILL
+      Action.LOOK -> if (streaming) ImageSource.FRAME else ImageSource.STILL
+      Action.QUESTION -> if (streaming) ImageSource.FRAME else ImageSource.NONE
+      Action.STOP, Action.IGNORE -> ImageSource.NONE
+    }
+  }
 
   const val DEFAULT_PHOTO = "Describe what is visible in the attached image and read any clear text accurately."
   private val punctuation = Regex("""[\s,.!?…:;]+$""")
