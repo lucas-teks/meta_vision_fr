@@ -13,13 +13,6 @@ import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.browser.customtabs.CustomTabsIntent
-import com.meta.wearable.dat.camera.Camera
-import com.meta.wearable.dat.camera.Stream
-import com.meta.wearable.dat.camera.addCamera
-import com.meta.wearable.dat.camera.types.PhotoData
-import com.meta.wearable.dat.camera.types.StreamConfiguration
-import com.meta.wearable.dat.camera.types.StreamState
-import com.meta.wearable.dat.camera.types.VideoQuality
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.selectors.DeviceSelector
@@ -46,15 +39,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-const val DEFAULT_MODEL = "gpt-6.1-sol"
+const val DEFAULT_MODEL = "gpt-6.2-sol"
+const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 /** Shown until the account's own list is read from the API. */
-val FALLBACK_MODELS: List<String> = listOf("gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna")
+val FALLBACK_MODELS: List<String> = listOf(DEFAULT_MODEL, "gpt-6.1-sol", "gpt-6-sol")
 
 enum class Phase(val label: String) {
   IDLE("Stopped"),
   CONNECTING("Connecting"),
   LISTENING("Listening"),
+  CAPTURING("Taking photo"),
   THINKING("Thinking"),
   SPEAKING("Speaking"),
   PAUSED("Paused"),
@@ -72,8 +67,7 @@ data class UiState(
     val running: Boolean = false,
     val phase: Phase = Phase.IDLE,
     val sessionState: String = "—",
-    val streamState: String = "—",
-    val frameInfo: String = "—",
+    val cameraStatus: String = "Camera off",
     val partial: String = "",
     val question: String = "",
     val answer: String = "",
@@ -83,13 +77,13 @@ data class UiState(
     val model: String = DEFAULT_MODEL,
     val models: List<String> = FALLBACK_MODELS,
     val glassesMic: Boolean = true,
-    val photoMode: Boolean = false,
+    val speechRate: Float = 0.85f,
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val wakeWord: String = "",
     val language: String = "en-US",
-    /** True: live voice through Gemini Live. False: ChatGPT plan with on-phone speech. */
+    /** True: Gemini API. False: ChatGPT plan. Both use the same still-photo workflow. */
     val liveMode: Boolean = false,
     val geminiKeySet: Boolean = false,
-    val bargeIn: Boolean = true,
     /** A gesture on the glasses starts and stops the conversation. Not kept across restarts. */
     val standby: Boolean = false,
     val standbyAudio: String = "",
@@ -105,19 +99,15 @@ data class UiState(
  * Everything here runs on the main thread unless a block says otherwise.
  */
 object Engine {
-  private const val TAG = "TupoVision"
+  private const val TAG = "MetaVision"
   private const val PREFS = "settings"
   private const val META_AI_PACKAGE = "com.facebook.stella"
   private const val MAX_HISTORY = 6
   private const val MAX_LOG = 200
-  private const val PHOTO_TIMEOUT_MS = 3000L
-  private const val STREAM_WAIT_MS = 10_000L
   private const val GEMINI_KEY = "gemini_api_key"
-  // Lighter than the per-question frame: one of these goes up every second.
-  private const val LIVE_JPEG_QUALITY = 65
 
   val REQUIRED_PERMISSIONS: Array<String> =
-      arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.RECORD_AUDIO)
+      arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.RECORD_AUDIO)
 
   private lateinit var app: Application
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -131,11 +121,8 @@ object Engine {
   private var wearablesReady = false
   private val selector: DeviceSelector by lazy { AutoDeviceSelector() }
   private var session: DeviceSession? = null
-  private var camera: Camera? = null
-  private var stream: Stream? = null
   private val sessionJobs = ArrayList<Job>()
   private var sessionStarted = false
-  private var streaming = false
   private var serviceStarted = false
 
   // Voice
@@ -145,14 +132,6 @@ object Engine {
   private var turnJob: Job? = null
   private var errorStreak = 0
   private val history = ArrayDeque<Turn>()
-
-  // Live voice
-  private var live: GeminiLive? = null
-  private var liveHandle: String? = null
-  // 0: full setup resuming the last session, 1: full setup from scratch, 2: bare minimum.
-  private var liveAttempt = 0
-  private var liveDrops = 0
-  private var liveTurnDone = true
 
   // ---- setup ----
 
@@ -164,12 +143,12 @@ object Engine {
           signedIn = ChatGptAuth.isSignedIn(app),
           model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
           glassesMic = prefs.getBoolean("glasses_mic", true),
-          photoMode = prefs.getBoolean("photo_mode", false),
+          speechRate = prefs.getFloat("speech_rate", 0.85f).coerceIn(0.5f, 1.3f),
+          geminiModel = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL,
           wakeWord = prefs.getString("wake_word", "") ?: "",
           language = prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag(),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
           liveMode = prefs.getBoolean("live_mode", false),
-          bargeIn = prefs.getBoolean("barge_in", true),
           triggerPackage =
               prefs.getString("trigger_package", null) ?: MediaWatch.DEFAULT_TRIGGER,
       )
@@ -345,9 +324,16 @@ object Engine {
     prefs().edit().putBoolean("glasses_mic", value).apply()
   }
 
-  fun setPhotoMode(value: Boolean) {
-    update { it.copy(photoMode = value) }
-    prefs().edit().putBoolean("photo_mode", value).apply()
+  fun setSpeechRate(value: Float) {
+    val rate = value.coerceIn(0.5f, 1.3f)
+    update { it.copy(speechRate = rate) }
+    prefs().edit().putFloat("speech_rate", rate).apply()
+    tts?.setRate(rate)
+  }
+
+  fun setGeminiModel(value: String) {
+    update { it.copy(geminiModel = value) }
+    prefs().edit().putString("gemini_model", value).apply()
   }
 
   fun setWakeWord(value: String) {
@@ -365,11 +351,6 @@ object Engine {
     prefs().edit().putBoolean("live_mode", value).apply()
   }
 
-  fun setBargeIn(value: Boolean) {
-    update { it.copy(bargeIn = value) }
-    prefs().edit().putBoolean("barge_in", value).apply()
-  }
-
   /** The key stays on this phone, encrypted; it is only ever sent to Google. */
   fun setGeminiKey(value: String) {
     val key = value.trim()
@@ -377,7 +358,7 @@ object Engine {
     SecureStore.put(app, GEMINI_KEY, key)
     update { it.copy(geminiKeySet = true) }
     setLiveMode(true)
-    log("Gemini key saved, live voice is on")
+    log("Gemini key saved")
   }
 
   fun clearGeminiKey() {
@@ -524,7 +505,7 @@ object Engine {
               session = created
               // Subscribe before start() so no transition is missed.
               sessionJobs +=
-                  scope.launch { created.state.collect { onSessionState(created, it) } }
+                  scope.launch { created.state.collect { if (session === created) onSessionState(it) } }
               sessionJobs +=
                   scope.launch {
                     created.errors.collect { error ->
@@ -541,12 +522,12 @@ object Engine {
         )
   }
 
-  private fun onSessionState(current: DeviceSession, value: DeviceSessionState) {
+  private fun onSessionState(value: DeviceSessionState) {
     update { it.copy(sessionState = value.toString()) }
     when (value) {
       DeviceSessionState.STARTED -> {
         sessionStarted = true
-        if (camera == null) attachCamera(current) else resumeIfReady()
+        if (_state.value.running && !voiceActive) startVoice()
       }
       DeviceSessionState.PAUSED -> {
         sessionStarted = false
@@ -562,68 +543,6 @@ object Engine {
     }
   }
 
-  private fun attachCamera(current: DeviceSession) {
-    current
-        .addCamera(StreamConfiguration(videoQuality = VideoQuality.HIGH, frameRate = 7))
-        .fold(
-            onSuccess = { added ->
-              camera = added
-              val video = added.stream
-              stream = video
-              sessionJobs +=
-                  scope.launch(Dispatchers.Default) {
-                    video.videoStream.collect { frame -> Frames.offer(frame) }
-                  }
-              sessionJobs += scope.launch { video.state.collect { onStreamState(it) } }
-              sessionJobs +=
-                  scope.launch {
-                    video.errorStream.collect { error ->
-                      log("Video stream error: ${error.description}")
-                    }
-                  }
-              video.start().onFailure { error, _ ->
-                log("Video stream did not start: ${error.description}")
-              }
-              // Voice still works if the picture never arrives; say so and carry on without it.
-              sessionJobs +=
-                  scope.launch {
-                    delay(STREAM_WAIT_MS)
-                    if (_state.value.running && !streaming && !voiceActive) {
-                      log("No video from the glasses after 10 seconds, continuing without it")
-                      startVoice()
-                    }
-                  }
-            },
-            onFailure = { error, _ ->
-              fail("Glasses camera unavailable: ${error.description}")
-              shutdown()
-            },
-        )
-  }
-
-  private fun onStreamState(value: StreamState) {
-    update { it.copy(streamState = value.toString()) }
-    when (value) {
-      StreamState.STREAMING -> {
-        streaming = true
-        resumeIfReady()
-      }
-      // A single tap on the temple pauses the stream and a second one resumes it; the
-      // conversation follows, which makes the tap a hands-free pause button.
-      StreamState.PAUSED -> {
-        streaming = false
-        pauseVoice("Paused. Tap the temple to continue")
-      }
-      StreamState.STOPPED,
-      StreamState.CLOSED -> streaming = false
-      else -> Unit
-    }
-  }
-
-  private fun resumeIfReady() {
-    if (_state.value.running && sessionStarted && streaming && !voiceActive) startVoice()
-  }
-
   private fun shutdown() {
     voiceActive = false
     turnJob?.cancel()
@@ -631,24 +550,13 @@ object Engine {
     stt?.destroy()
     stt = null
     tts?.stop()
-    live?.stop()
-    live = null
-    liveHandle = null
-    liveAttempt = 0
-    liveDrops = 0
-    liveTurnDone = true
     AudioRouter.disable(app)
     sessionJobs.forEach { it.cancel() }
     sessionJobs.clear()
-    runCatching { camera?.stop() }
     runCatching { session?.stop() }
-    camera = null
-    stream = null
     session = null
     sessionStarted = false
-    streaming = false
     history.clear()
-    Frames.reset()
     // In standby the service stays up, waiting for the next gesture.
     if (serviceStarted && !_state.value.standby) {
       KeepAliveService.stop(app)
@@ -660,7 +568,8 @@ object Engine {
           phase = Phase.IDLE,
           partial = "",
           sessionState = "—",
-          streamState = "—",
+          cameraStatus = "Camera off",
+          frame = null,
       )
     }
   }
@@ -670,10 +579,6 @@ object Engine {
   private fun startVoice() {
     if (voiceActive) return
     voiceActive = true
-    if (_state.value.liveMode) {
-      startLive()
-      return
-    }
     scope.launch {
       val settings = _state.value
       val routed = settings.glassesMic && AudioRouter.enable(app)
@@ -684,7 +589,7 @@ object Engine {
 
       val speech = tts ?: Tts(app) { ok -> if (!ok) log("Text-to-speech failed to start") }.also { tts = it }
       withTimeoutOrNull(3000) { while (!speech.ready) delay(50) }
-      if (!speech.configure(speechLanguage(), routed)) {
+      if (!speech.configure(speechLanguage(), routed, settings.speechRate)) {
         log("The phone has no text-to-speech voice for ${speechLanguage()}")
       }
 
@@ -705,19 +610,15 @@ object Engine {
     turnJob = null
     stt?.cancel()
     tts?.stop()
-    // The live session is closed too; its handle lets the next one pick the conversation up.
-    live?.stop()
-    live = null
-    liveAttempt = 0
     // Free the hands-free link so music can play through the glasses while paused.
     AudioRouter.disable(app)
     log(reason)
-    update { it.copy(phase = Phase.PAUSED, partial = "") }
+    update { it.copy(phase = Phase.PAUSED, partial = "", cameraStatus = "Camera off") }
   }
 
   private fun listen() {
     if (!voiceActive) return
-    update { it.copy(phase = Phase.LISTENING, partial = "") }
+    update { it.copy(phase = Phase.LISTENING, partial = "", cameraStatus = "Camera off") }
     try {
       stt?.start(speechLanguage())
     } catch (e: Exception) {
@@ -772,6 +673,7 @@ object Engine {
       }
 
   private fun onUtterance(text: String) {
+    if (!voiceActive || turnJob?.isActive == true) return
     val heard = text.trim()
     if (heard.isEmpty()) {
       listen()
@@ -793,14 +695,30 @@ object Engine {
         return
       }
     }
-    turnJob = scope.launch { runTurn(question) }
+    // A photo is never inferred from ordinary speech: the user requests it explicitly.
+    val command = Regex("""^(?:please\s+)?take (?:a )?photo\b[\s,.!?]*(?:and\b[\s,.!?]*)?""", RegexOption.IGNORE_CASE)
+    val match = command.find(question)
+    val askForPhoto = match != null
+    val prompt = if (match != null) question.substring(match.range.last + 1).trim()
+        .ifEmpty { "Describe this photo." } else question
+    submit(prompt, askForPhoto)
   }
 
-  private suspend fun runTurn(question: String) {
+  fun submit(question: String, withPhoto: Boolean) {
+    if (!_state.value.running || !voiceActive || !sessionStarted ||
+        _state.value.phase != Phase.LISTENING || turnJob?.isActive == true) return
+    if (question.isBlank() && !withPhoto) return
+    stt?.cancel()
+    turnJob = scope.launch { runTurn(question.trim().ifEmpty { "Describe this photo." }, withPhoto) }
+  }
+
+  private suspend fun runTurn(question: String, withPhoto: Boolean) {
     val startedAt = SystemClock.elapsedRealtime()
     update {
       it.copy(
-          phase = Phase.THINKING,
+          phase = if (withPhoto) Phase.CAPTURING else Phase.THINKING,
+          cameraStatus = if (withPhoto) "Taking one photo" else "Camera off",
+          frame = null,
           question = question,
           answer = "",
           partial = "",
@@ -809,10 +727,27 @@ object Engine {
       )
     }
 
-    val jpeg = withContext(Dispatchers.Default) { acquireFrame() }
+    val jpeg = if (withPhoto) {
+      try {
+        val activeSession = session ?: error("Glasses not connected")
+        val image = StillCapture.take(activeSession)
+        withContext(Dispatchers.Default) {
+          Frames.photoToJpeg(image) ?: error("The photo could not be decoded")
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        fail("Still photo failed: ${e.message ?: "Unknown error"}. No video fallback.")
+        update { it.copy(cameraStatus = "Camera off", phase = Phase.SPEAKING) }
+        tts?.speak("I couldn't take a photo. Please check your glasses and try again.")
+        awaitSpeechEnd()
+        listen()
+        return
+      }
+    } else null
     val preview = withContext(Dispatchers.Default) { jpeg?.let { Frames.preview(it) } }
-    update { it.copy(frame = preview, frameInfo = Frames.info) }
-    if (jpeg == null) log("No frame from the glasses, answering without a picture")
+    update { it.copy(frame = preview, cameraStatus = "Camera off", phase = Phase.THINKING) }
+    if (jpeg != null) log("One still photo attached to the request")
 
     val answer = StringBuilder()
     val chunker = SentenceChunker()
@@ -830,6 +765,13 @@ object Engine {
 
     try {
       val settings = _state.value
+      if (settings.liveMode) {
+        val key = SecureStore.get(app, GEMINI_KEY) ?: error("Save a Gemini API key first")
+        val reply = GeminiClient.generate(key, settings.geminiModel, instructions(jpeg != null), history.toList(), question, jpeg)
+        answer.append(reply)
+        update { it.copy(answer = reply) }
+        chunker.push(reply).forEach { say(it) }
+      } else {
       var forceRefresh = false
       var effort: String? = "low"
       var tries = 0
@@ -867,6 +809,7 @@ object Engine {
           throw e
         }
       }
+      }
       chunker.flush()?.let { say(it) }
 
       val text = answer.toString().trim()
@@ -885,8 +828,8 @@ object Engine {
     } catch (e: Exception) {
       val limit = e is ApiException && e.status == 429
       fail(
-          if (limit) "ChatGPT plan limit reached. See chatgpt.com/settings/usage"
-          else "ChatGPT request failed: ${e.message}",
+          if (limit) "Assistant rate or usage limit reached."
+          else "${if (_state.value.liveMode) "Gemini" else "ChatGPT"} request failed: ${e.message}",
       )
       tts?.speak(spokenError(limit))
       awaitSpeechEnd()
@@ -913,42 +856,15 @@ object Engine {
     delay(250)
   }
 
-  /** Runs off the main thread. Video frames are instant; a photo is sharper but takes longer. */
-  private suspend fun acquireFrame(): ByteArray? {
-    val photoFirst = _state.value.photoMode
-    if (photoFirst) capturePhotoJpeg()?.let { return it }
-    Frames.latestJpeg()?.let { return it }
-    return if (photoFirst) null else capturePhotoJpeg()
-  }
-
-  private suspend fun capturePhotoJpeg(): ByteArray? {
-    val video = stream ?: return null
-    if (!streaming) return null
-    var result: ByteArray? = null
-    withTimeoutOrNull(PHOTO_TIMEOUT_MS) {
-      video
-          .capturePhoto()
-          .onSuccess { photo ->
-            result =
-                when (photo) {
-                  is PhotoData.Bitmap -> Frames.bitmapToJpeg(photo.bitmap)
-                  is PhotoData.HEIC -> Frames.heicToJpeg(photo.data)
-                }
-          }
-          .onFailure { error, _ -> log("Photo from the glasses: ${error.description}") }
-    }
-    return result
-  }
-
   private fun instructions(hasImage: Boolean): String {
     val picture =
         if (hasImage) {
-          "A frame from the glasses camera is attached to the question: it is what the user " +
+          "One explicitly requested still photo from the glasses is attached to the question: it is what the user " +
               "sees right now. Use it when the question is about what is in front of them, and " +
               "do not describe it unasked. If what they ask about is not visible or not " +
-              "legible in the frame, say so."
+              "legible in the photo, say so."
         } else {
-          "There is no camera frame right now. If the question is about what is in front of " +
+          "No photo was requested for this turn. If the question is about what is in front of " +
               "the user, say that you cannot see it."
         }
     return "You are a voice assistant in smart glasses. The user talks to you out loud and your " +
@@ -959,168 +875,6 @@ object Engine {
 
   private fun cleanForSpeech(text: String): String =
       text.replace(Regex("[*#`_>|]"), "").replace(Regex("\\s+"), " ").trim()
-
-  // ---- conversation: live voice ----
-
-  private fun startLive() {
-    scope.launch {
-      val key = SecureStore.get(app, GEMINI_KEY)
-      if (key == null) {
-        fail("No Gemini API key")
-        shutdown()
-        return@launch
-      }
-      val wantGlasses = _state.value.glassesMic
-      val onGlasses = AudioRouter.enableCall(app, wantGlasses)
-      if (wantGlasses && !onGlasses) {
-        log("Glasses audio unavailable over Bluetooth, using the phone")
-      }
-      if (voiceActive) connectLive(key)
-    }
-  }
-
-  private fun connectLive(key: String) {
-    live?.stop()
-    val events = LiveEvents()
-    val session =
-        GeminiLive(
-            apiKey = key,
-            instructions = liveInstructions(),
-            resumeHandle = if (liveAttempt == 0) liveHandle else null,
-            fullSetup = liveAttempt < 2,
-            bargeIn = _state.value.bargeIn,
-            inputDevice = AudioRouter.inputDevice(app),
-            callAudio = AudioRouter.isRouted,
-            frameSource = { Frames.latestJpeg(LIVE_JPEG_QUALITY) },
-            events = events,
-        )
-    events.owner = session
-    live = session
-    update { it.copy(phase = Phase.CONNECTING, partial = "") }
-    session.start()
-  }
-
-  /** Session callbacks come from background threads; each is replayed on the main thread. */
-  private class LiveEvents : GeminiLive.Events {
-    var owner: GeminiLive? = null
-
-    /** Drops callbacks from a session that has since been replaced or stopped. */
-    private fun onMain(block: () -> Unit) {
-      scope.launch { if (live === owner && voiceActive) block() }
-    }
-
-    override fun onReady() = onMain {
-      liveDrops = 0
-      liveTurnDone = true
-      log(if (liveAttempt < 2) "Gemini Live connected" else "Gemini Live connected, basic setup")
-      update { it.copy(phase = Phase.LISTENING, error = null) }
-    }
-
-    override fun onUserText(delta: String) = onMain {
-      if (liveTurnDone) {
-        liveTurnDone = false
-        update { it.copy(question = delta, answer = "") }
-      } else {
-        update { it.copy(question = it.question + delta) }
-      }
-    }
-
-    override fun onModelText(delta: String) = onMain {
-      if (liveTurnDone) {
-        liveTurnDone = false
-        update { it.copy(question = "", answer = delta) }
-      } else {
-        update { it.copy(answer = it.answer + delta) }
-      }
-    }
-
-    override fun onModelSpeaking(speaking: Boolean) = onMain {
-      update { it.copy(phase = if (speaking) Phase.SPEAKING else Phase.LISTENING) }
-    }
-
-    override fun onTurnComplete() = onMain { liveTurnDone = true }
-
-    override fun onResumeHandle(handle: String) = onMain { liveHandle = handle }
-
-    override fun onGoAway() = onMain {
-      // The server ends every connection after about ten minutes and says so in advance.
-      val key = SecureStore.get(app, GEMINI_KEY)
-      if (key != null) {
-        log("Gemini is moving the conversation to a new connection")
-        liveAttempt = 0
-        connectLive(key)
-      }
-    }
-
-    override fun onFrameSent(jpeg: ByteArray) {
-      val preview = Frames.preview(jpeg)
-      onMain { update { it.copy(frame = preview, frameInfo = Frames.info) } }
-    }
-
-    override fun onClosed(reason: String, wasReady: Boolean) = onMain {
-      val key = SecureStore.get(app, GEMINI_KEY)
-      if (key == null) {
-        shutdown()
-        return@onMain
-      }
-      val badKey =
-          reason.contains("API key", ignoreCase = true) ||
-              reason.contains("HTTP 401") ||
-              reason.contains("HTTP 403")
-      val outOfQuota =
-          reason.contains("quota", ignoreCase = true) ||
-              reason.contains("RESOURCE_EXHAUSTED") ||
-              reason.contains("HTTP 429")
-      when {
-        badKey -> {
-          fail("Gemini rejected the API key: $reason")
-          shutdown()
-        }
-        outOfQuota -> {
-          fail("Gemini quota reached: $reason")
-          shutdown()
-        }
-        // Refused before the session opened: retry with fewer options each time.
-        !wasReady -> {
-          liveAttempt += 1
-          if (liveAttempt > 2) {
-            fail("Gemini refused the connection: $reason")
-            shutdown()
-          } else {
-            log("Gemini closed the connection ($reason), retrying with fewer options")
-            connectLive(key)
-          }
-        }
-        else -> {
-          liveDrops += 1
-          if (liveDrops > 5) {
-            fail("The connection to Gemini keeps dropping: $reason")
-            shutdown()
-          } else {
-            log("Connection to Gemini lost ($reason), reconnecting")
-            liveAttempt = 0
-            val dropped = owner
-            scope.launch {
-              delay(400L * liveDrops)
-              if (voiceActive && live === dropped) connectLive(key)
-            }
-          }
-        }
-      }
-    }
-
-    override fun onLog(message: String) {
-      log(message)
-    }
-  }
-
-  private fun liveInstructions(): String =
-      "You are a voice assistant in smart glasses. You hear the user and see video from the " +
-          "camera of their glasses: it is what is in front of them right now. Talk naturally " +
-          "and briefly, like a person in conversation: one to three sentences unless asked " +
-          "for more. Always answer in the language the user speaks to you. Use the video when " +
-          "asked about what is visible, and do not describe it unasked. If what they ask " +
-          "about is not visible or not legible, say so. Respond only to speech addressed to you."
 
   // ---- plumbing ----
 
