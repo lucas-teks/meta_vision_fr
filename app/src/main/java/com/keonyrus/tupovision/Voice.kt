@@ -124,7 +124,7 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
   }
 
   /** Returns false when the engine has no voice for this language. */
-  fun configure(languageTag: String, throughCallAudio: Boolean): Boolean {
+  fun configure(languageTag: String, throughCallAudio: Boolean, speechRate: Float = 0.85f): Boolean {
     val usage =
         if (throughCallAudio) AudioAttributes.USAGE_VOICE_COMMUNICATION
         else AudioAttributes.USAGE_ASSISTANT
@@ -134,10 +134,12 @@ class Tts(context: Context, private val onReady: (Boolean) -> Unit) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build(),
     )
-    engine.setSpeechRate(1.1f)
+    setRate(speechRate)
     val result = engine.setLanguage(Locale.forLanguageTag(languageTag))
     return result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
   }
+
+  fun setRate(value: Float) { if (ready) engine.setSpeechRate(value.coerceIn(0.5f, 1.3f)) }
 
   fun speak(text: String) {
     counter += 1
