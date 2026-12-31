@@ -105,7 +105,7 @@ class ConversationTest {
   @Test fun retries503WithoutRecapturingOrChangingRequest() = runBlocking {
     val fake = Fake(503, 503, 200)
     assertEquals("ok", fake.generate())
-    assertEquals(listOf(DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, "gemini-3.5-flash-lite"), fake.models)
+    assertEquals(listOf(DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_GEMINI_MODEL), fake.models)
     assertEquals(1, fake.bodies.distinct().size)
     assertEquals("AQID", JSONObject(fake.bodies.first()).getJSONArray("contents").getJSONObject(0)
         .getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData").getString("data"))
@@ -146,5 +146,85 @@ class ConversationTest {
     withTimeout(5000) { waiting.await() }
     job.cancelAndJoin()
     assertEquals(1, fake.models.size)
+  }
+
+  private fun synthetic(request: okhttp3.Request, body: String, code: Int = 200) =
+      Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("test")
+          .body(body.toResponseBody()).build()
+
+  @Test fun modelListPagesUseSavedKeyOnlyInHeader() = runBlocking {
+    val requests = mutableListOf<okhttp3.Request>()
+    val http = OkHttpClient.Builder().addInterceptor { chain ->
+      requests += chain.request()
+      synthetic(chain.request(), if (requests.size == 1)
+          """{"models":[{"name":"models/gemini-flash","displayName":"Flash","supportedGenerationMethods":["generateContent"]},{"name":"models/other"}],"nextPageToken":"one+two/="}"""
+          else """{"models":[{"name":"models/gemini-live","supportedGenerationMethods":["bidiGenerateContent"]},{"name":"models/gemini-embedding","supportedGenerationMethods":["embedContent"]}]}""")
+    }.build()
+    val rows = GeminiClient(http).listModels("saved-secret")
+    assertEquals(2, requests.size)
+    assertTrue(requests.all { it.method == "GET" && it.url.encodedPath == "/v1beta/models" &&
+        it.header("x-goog-api-key") == "saved-secret" && !it.url.toString().contains("saved-secret") })
+    assertEquals("one+two/=", requests.last().url.queryParameter("pageToken"))
+    assertEquals(3, rows.size)
+    assertEquals("Flash", rows.single { it.standard }.title)
+    assertEquals("gemini-live", rows.single { it.live }.id)
+    assertEquals("gemini-flash", GeminiModel.preferred(rows, "retired", false))
+    assertEquals("gemini-live", GeminiModel.preferred(rows, "retired", true))
+  }
+
+  @Test fun keepValidSelectionAndHandleEmptyCatalog() {
+    val rows = listOf(GeminiModel("gemini-pro","Pro",true,false),
+        GeminiModel("gemini-flash","Flash",true,false))
+    assertEquals("gemini-pro", GeminiModel.preferred(rows, "gemini-pro", false))
+    assertEquals("gemini-flash", GeminiModel.preferred(rows, "old", false))
+    assertEquals("saved", GeminiModel.preferred(emptyList(), "saved", false))
+  }
+
+  @Test fun repeatedPageTokenDoesNotLoop() = runBlocking {
+    var count = 0
+    val http = OkHttpClient.Builder().addInterceptor {
+      count++
+      synthetic(it.request(), """{"nextPageToken":"same"}""")
+    }.build()
+    assertTrue(runCatching { GeminiClient(http).listModels("key") }.isFailure)
+    assertEquals(2, count)
+  }
+
+  @Test fun dnsReconnectUsesSameRequestAndImage() = runBlocking {
+    val bodies = mutableListOf<String>()
+    var routes = 0
+    val http = OkHttpClient.Builder().addInterceptor {
+      bodies += Buffer().apply { it.request().body!!.writeTo(this) }.readUtf8()
+      if (bodies.size == 1) throw java.net.UnknownHostException()
+      synthetic(it.request(), """{"candidates":[{"content":{"parts":[{"text":"answered"}]}}]}""")
+    }.build()
+    val answer = GeminiClient(http, {}, { routes++; it }).generate("k","gemini-test","read",
+        emptyList(),"test",byteArrayOf(1,2,3))
+    assertEquals("answered", answer)
+    assertEquals(2, routes)
+    assertEquals(1, bodies.distinct().size)
+    assertTrue(bodies.first().contains("AQID"))
+  }
+
+  @Test fun permanentDnsFailureStopsAfterThreeAttempts() = runBlocking {
+    var count = 0
+    val http = OkHttpClient.Builder().addInterceptor {
+      count++
+      throw java.net.UnknownHostException()
+    }.build()
+    val failure = runCatching { GeminiClient(http, {}).listModels("k") }.exceptionOrNull()
+    assertTrue(failure is java.net.UnknownHostException)
+    assertEquals(3, count)
+  }
+
+  @Test fun rejectedKeyDoesNotCauseDnsRetries() = runBlocking {
+    var count = 0
+    val http = OkHttpClient.Builder().addInterceptor {
+      count++
+      synthetic(it.request(), "{}", 403)
+    }.build()
+    val failure = runCatching { GeminiClient(http).listModels("k") }.exceptionOrNull()
+    assertEquals(403, (failure as ApiException).status)
+    assertEquals(1, count)
   }
 }
