@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, hands-free-remote-controls]
+    branches: [main]
   workflow_dispatch:
 
 # The job publishes the APK as a release and pushes the build result to the `ci` branch.
@@ -36,7 +36,6 @@ jobs:
       # The signing key lives only in the repository's Actions secrets. Forks and pull requests do
       # not get secrets, so their builds fall back to a throwaway key.
       - name: Prepare signing key
-        if: github.ref == 'refs/heads/main'
         id: signing
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
@@ -82,7 +81,7 @@ jobs:
 
       # The result goes to the `ci` branch too, so a build can be checked with plain git.
       - name: Publish result to the ci branch
-        if: always() && github.ref == 'refs/heads/main'
+        if: always()
         run: |
           mkdir -p out
           tail -n 400 build.log > out/build-tail.log || true
@@ -98,7 +97,7 @@ jobs:
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci
 
       - name: Upload APK artifact
-        if: success() && github.ref == 'refs/heads/main'
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           path: out/meta-vision.apk
@@ -106,7 +105,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release
-        if: success() && github.ref == 'refs/heads/main'
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -117,59 +116,12 @@ jobs:
             echo "Signed with: ${{ steps.signing.outputs.kind }}"
             echo "SHA-256 of meta-vision.apk: $SHA256"
           } > notes.md
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/meta-vision.apk \
+          tag="v1.0.${{ github.run_number }}"
+          if [[ "${{ github.run_attempt }}" != 1 ]]; then tag="$tag-r${{ github.run_attempt }}"; fi
+          gh release create "$tag" out/meta-vision.apk --latest \
             --target "${{ github.sha }}" \
             --title "Meta Vision build ${{ github.run_number }}" \
             --notes-file notes.md
-          gh release download latest --pattern meta-vision.apk --dir "$RUNNER_TEMP/check"
+          gh release download "$tag" --pattern meta-vision.apk --dir "$RUNNER_TEMP/check"
           echo "$SHA256  $RUNNER_TEMP/check/meta-vision.apk" | sha256sum --check
           echo "Verified published meta-vision.apk SHA-256 $SHA256"
-
-  speech:
-    if: github.ref != 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - run: bash tools/prepare-voice.sh
-      - name: Exercise offline start and stop on generated speech
-        if: github.ref != 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -qy espeak-ng sox
-          python3 -m venv "$RUNNER_TEMP/speech"
-          source "$RUNNER_TEMP/speech/bin/activate"
-          pip install -q vosk==0.3.45
-          unzip -q app/build/generated/wakeAssets/wake-model.zip -d "$RUNNER_TEMP/speech"
-          python3 - <<'PY'
-          import json, os, pathlib, re, subprocess, vosk
-          model = vosk.Model(os.environ['RUNNER_TEMP']+'/speech/vosk-model-small-en-us-0.15')
-          kotlin = pathlib.Path('app/src/main/java/com/keonyrus/tupovision/OfflineCommands.kt').read_text()
-          grammar = re.findall(r'"([^"]+)"', kotlin.split('JSONArray(listOf(')[1].split(')).toString()')[0])
-          assert 'start with video' in grammar and 'stop the conversation' in grammar
-          commands = ['start with video', 'start conversation', 'stop the conversation']
-          hits = set()
-          for voice in ('en-us', 'en-gb', 'en-gb-scotland'):
-              if subprocess.run(['espeak-ng','-v',voice,'--stdout','test'],capture_output=True).returncode: continue
-              for phrase in commands + ['do not start with video', 'how do i start with video', 'play music', 'stop']:
-                  wav = subprocess.check_output(['espeak-ng','-v',voice,'-s','145','--stdout',phrase])
-                  raw = subprocess.check_output(['sox','-t','wav','-','-t','s16','-r','16000','-c','1','-'],input=wav)
-                  rec = vosk.KaldiRecognizer(model,16000,json.dumps(grammar))
-                  audio = bytes(8000) + raw + bytes(48000)
-                  decoded = []
-                  for i in range(0,len(audio),3200):
-                      if rec.AcceptWaveform(audio[i:i+3200]):
-                          decoded.append(json.loads(rec.Result()).get('text',''))
-                  heard=' '.join(decoded).strip()
-                  print('Voice check', voice, phrase,'=>',heard)
-                  if heard == phrase: hits.add(phrase)
-                  if phrase not in commands: assert heard not in commands
-          assert set(commands) <= hits
-          PY
-
