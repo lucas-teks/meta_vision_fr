@@ -162,6 +162,8 @@ object Engine {
   private var tts: Tts? = null
   private var voiceActive = false
   private var turnJob: Job? = null
+  private val recovery = SpeechRecovery()
+  private var deviceOnly = false
   private var localSpeech = false
   private var errorStreak = 0
   private val history = ArrayDeque<Turn>()
@@ -872,6 +874,10 @@ object Engine {
     restoreAudio()
     if (!voiceActive) return
     localSpeech = _state.value.localQuestions && speechLanguage().substringBefore('-').equals("en", true)
+    recovery.begin(localSpeech)
+    deviceOnly = false
+    errorStreak = 0
+    log("Question recognition · " + if (localSpeech) "offline English" else "Android")
     val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
     if (!localSpeech && !recognizer.isAvailable()) {
       fail("This phone has no speech recognition service")
@@ -917,10 +923,10 @@ object Engine {
       return
     }
     try {
-      stt?.start(speechLanguage())
+      stt?.start(speechLanguage(), deviceOnly)
     } catch (e: Exception) {
       log("Speech recognition did not start: ${e.message}")
-      listenAfter(1000)
+      recoverRecognition()
     }
   }
 
@@ -935,6 +941,37 @@ object Engine {
       update { it.copy(speechHint = "Using Android speech recognition. Please repeat.") }
       listenAfter(350)
     }
+  }
+
+  private fun recoverRecognition() {
+    if (!voiceActive || _state.value.geminiLive) return
+    stt?.destroy()
+    val english = speechLanguage().substringBefore('-').equals("en", true)
+    val available = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
+    val next = recovery.disconnected(english, available)
+    log("Recognition recovery · $next")
+    val hint = when (next) {
+      SpeechRecovery.Next.LOCAL_ENGLISH -> {
+        localSpeech = true
+        deviceOnly = false
+        "Android speech disconnected. Repeat your question using offline English."
+      }
+      SpeechRecovery.Next.ANDROID_DEVICE -> {
+        deviceOnly = true
+        "Trying Android’s on-device speech service. Please repeat."
+      }
+      SpeechRecovery.Next.RECONNECT -> {
+        deviceOnly = false
+        "Reconnecting Android speech. Please repeat."
+      }
+      SpeechRecovery.Next.END -> {
+        fail("Speech service disconnected repeatedly. Check microphone access and installed speech languages, then restart the conversation.")
+        shutdown()
+        return
+      }
+    }
+    update { it.copy(partial = "", speechHint = hint) }
+    listenAfter(600)
   }
 
   private fun speechLanguage(): String =
@@ -964,6 +1001,10 @@ object Engine {
 
         override fun onError(code: Int) {
           when (code) {
+            SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> {
+              log("Speech recognition error 11 · Android speech service disconnected")
+              recoverRecognition()
+            }
             // Nobody spoke: just listen again.
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listenAfter(350)
@@ -978,7 +1019,7 @@ object Engine {
             else -> {
               errorStreak += 1
               log("Speech recognition error $code")
-              listenAfter(if (errorStreak > 5) 3000 else 800)
+              if (deviceOnly || errorStreak >= 4) recoverRecognition() else listenAfter(800)
             }
           }
         }
@@ -1192,13 +1233,16 @@ object Engine {
       shutdown()
       return
     } catch (e: Exception) {
-      val limit = e is ApiException && e.status == 429
+      val sharedLimit = SpeechRecovery.subscriptionLimit(_state.value.liveMode, e.message)
+      val limit = sharedLimit || (e is ApiException && e.status == 429)
       fail(
-          if (limit) "Assistant rate or usage limit reached."
+          if (sharedLimit) "ChatGPT subscription sharing limit reached. Wait for the reset or select Gemini in Settings."
+          else if (limit) "Assistant rate or usage limit reached."
           else "${if (_state.value.liveMode) "Gemini" else "ChatGPT"} request failed: ${e.message}",
       )
       update { it.copy(phase = Phase.SPEAKING, requestStatus = "") }
-      tts?.speak(if (_state.value.liveMode && e is ApiException && e.status == 503)
+      tts?.speak(if (sharedLimit) "ChatGPT sharing limit reached. Wait for the reset or switch to Gemini."
+          else if (_state.value.liveMode && e is ApiException && e.status == 503)
           "Gemini is busy. Please try again later." else spokenError(limit))
       awaitSpeechEnd()
     }
