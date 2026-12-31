@@ -239,7 +239,7 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
         verticalAlignment = Alignment.CenterVertically) {
       Text(if (state.geminiLive) "Gemini Live" else if (state.liveMode) "Gemini" else "ChatGPT",
           style = MaterialTheme.typography.titleMedium)
-      Text(if (state.streaming) "Continuous video" else "Photos on request", style = MaterialTheme.typography.labelMedium,
+      Text(if (state.streaming) "Continuous video" else if (state.quickSnapshot) "Quick snapshot" else "Photos on request", style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.primary)
     }
     Text(if (state.standby && !state.running) "Standby" else state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
@@ -506,7 +506,12 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
     } else {
       Text("The camera opens for photo commands and direct questions about the view. Ordinary questions use text only.",
           style = MaterialTheme.typography.bodySmall)
-      Toggle("Full-resolution photos (slower)", state.fullResolution, !state.locked, Engine::setFullResolution)
+      Toggle("Quick snapshot", state.quickSnapshot, !state.locked, Engine::setQuickSnapshot)
+      Text("Use this if still photos fail. Each visual request briefly streams video to this phone with the camera indicator active. The app closes the stream and sends one frame to the assistant. Fine text may be less sharp.",
+          style = MaterialTheme.typography.bodySmall)
+      if (!state.quickSnapshot) {
+        Toggle("Full-resolution photos (slower)", state.fullResolution, !state.locked, Engine::setFullResolution)
+      }
     }
     if (state.locked) Text("Stop the conversation and switch off standby on Home to change controls.", style = MaterialTheme.typography.bodySmall)
   }
