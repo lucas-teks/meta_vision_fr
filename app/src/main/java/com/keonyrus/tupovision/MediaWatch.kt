@@ -3,6 +3,7 @@ package com.keonyrus.tupovision
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRouter
@@ -11,6 +12,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -73,8 +75,24 @@ object MediaWatch {
   }
 
   /** The Bluetooth device Android has selected for music, or null when it is not Bluetooth. */
-  private fun bluetoothRoute(context: Context): String? =
-      runCatching {
+  private fun bluetoothRoute(context: Context): String? {
+    // On newer phones MediaRouter sometimes just says “This phone” while audio uses Bluetooth.
+    if (Build.VERSION.SDK_INT >= 33) {
+      val devices = runCatching {
+        context.getSystemService(AudioManager::class.java).getAudioDevicesForAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+      }.getOrNull()
+      if (!devices.isNullOrEmpty()) {
+        val device = devices.singleOrNull() ?: return null
+        return when (device.type) {
+          AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+          AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> device.productName?.toString()
+          else -> null
+        }
+      }
+    }
+    return runCatching {
             val route =
                 context
                     .getSystemService(MediaRouter::class.java)
@@ -86,6 +104,7 @@ object MediaWatch {
             }
           }
           .getOrNull()
+  }
 
   /** A music fallback needs an identifiable glasses route, never just the first paired device. */
   private fun bindGlasses(app: Context): Boolean {
