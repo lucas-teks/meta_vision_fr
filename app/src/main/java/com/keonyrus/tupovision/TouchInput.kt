@@ -23,7 +23,27 @@ import kotlinx.coroutines.withTimeoutOrNull
 object TouchInput {
   const val UNAVAILABLE = "Direct touch unavailable"
 
+  private class SessionEnded : IllegalStateException("Input session stopped")
+
   suspend fun standalone(selector: DeviceSelector, status: (String) -> Unit, select: () -> Unit) {
+    repeat(3) { attempt ->
+      try {
+        inputSession(selector, status, select)
+        return
+      } catch (e: SessionEnded) {
+        if (attempt == 2 || !Engine.state.value.hasActiveDevice) {
+          status("$UNAVAILABLE · input session stopped")
+          Engine.log("Touch session stopped · Android key fallback requested")
+          return
+        }
+        Engine.log("Input session stopped · reopening controls, attempt ${attempt + 1}")
+        status("Reconnecting touch controls…")
+        delay(1200L * (attempt + 1))
+      }
+    }
+  }
+
+  private suspend fun inputSession(selector: DeviceSelector, status: (String) -> Unit, select: () -> Unit) {
     try {
       val session = Wearables.createSession(selector).getOrNull() ?: error("Cannot open controls")
       try {
@@ -32,8 +52,9 @@ object TouchInput {
             ?: error("Touch connection timed out")
         coroutineScope {
           val monitor = launch {
-            session.state.first { it == DeviceSessionState.STOPPED || it == DeviceSessionState.PAUSED }
-            error("Touch session ended")
+            val end = session.state.first { it == DeviceSessionState.STOPPED || it == DeviceSessionState.PAUSED }
+            if (end == DeviceSessionState.STOPPED) throw SessionEnded()
+            error("Glasses paused input")
           }
           try {
             attach(session, status, select)
@@ -48,6 +69,8 @@ object TouchInput {
         }
       }
     } catch (e: CancellationException) {
+      throw e
+    } catch (e: SessionEnded) {
       throw e
     } catch (e: Exception) {
       Engine.log("Touch session: ${e.message}")
