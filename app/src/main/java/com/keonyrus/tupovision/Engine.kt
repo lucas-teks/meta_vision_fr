@@ -585,8 +585,11 @@ object Engine {
         val routed = settings.glassesMic && AudioRouter.enable(app)
         val device = if (routed) AudioRouter.inputDevice(app) else null
         offline.waitFor(settings.streaming, false, device) { bluetooth ->
-          update { it.copy(voiceStatus = if (bluetooth) "Voice ready · Bluetooth microphone"
-              else "Voice ready · phone microphone") }
+          update { it.copy(voiceStatus = when (bluetooth) {
+            true -> "Voice ready · Bluetooth microphone"
+            false -> "Voice ready · phone microphone"
+            null -> "Android has paused microphone access."
+          }) }
         }
         if (canStartRemote()) {
           MediaWatch.beep(true)
