@@ -34,17 +34,18 @@ class Stt(private val context: Context, private val callbacks: Callbacks) {
 
   fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
-  fun start(languageTag: String) {
+  fun start(languageTag: String, deviceOnly: Boolean = false) {
     destroy()
     val token = ++generation
-    val current = SpeechRecognizer.createSpeechRecognizer(context)
+    val current = if (deviceOnly) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        else SpeechRecognizer.createSpeechRecognizer(context)
     recognizer = current
     current.setRecognitionListener(listener(token))
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
-      putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+      putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, deviceOnly)
       putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
       putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
       putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
