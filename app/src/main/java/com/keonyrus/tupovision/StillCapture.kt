@@ -79,7 +79,7 @@ object StillCapture {
                   }
                 } ?: throw SetupTimeout("Still camera did not become ready")
                 status("Taking one photo")
-                withTimeoutOrNull(45_000L) {
+                withTimeoutOrNull(15_000L) {
                   photo.capturePhoto(
                       if (fullResolution) PhotoResolution.FULL else PhotoResolution.MEDIUM,
                       PhotoQuality.HIGH,
@@ -87,21 +87,21 @@ object StillCapture {
                   status("Waiting for still photo")
                   select<ByteArray> {
                     image.onAwait { it.imageData }
-                    photoError.onAwait { error("Still photo failed: $it") }
+                    photoError.onAwait { error("Still photo failed ($it). Try Quick snapshot in Camera settings") }
                     sessionError.onAwait { error("Camera connection: ${it.description}") }
                   }
-                } ?: error("Photo transfer timed out after capture request")
+                } ?: error("No still image received. Try Quick snapshot in Camera settings")
               } finally {
                 ready.cancel()
                 image.cancel()
                 photoError.cancel()
               }
             } finally {
-              runCatching { photo.stop() }
+              withContext(NonCancellable) { runCatching { withTimeoutOrNull(1000L) { photo.stop() } } }
             }
           } finally {
-            runCatching { camera.stop() }
-            runCatching { session.removeCamera() }
+            withContext(NonCancellable) { runCatching { withTimeoutOrNull(1000L) { camera.stop() } } }
+            withContext(NonCancellable) { runCatching { withTimeoutOrNull(1000L) { session.removeCamera() } } }
           }
         } finally {
           connected.cancel()
@@ -110,7 +110,7 @@ object StillCapture {
       }
     } finally {
       withContext(NonCancellable) {
-        runCatching { session.stop() }
+        withContext(NonCancellable) { runCatching { withTimeoutOrNull(1000L) { session.stop() } } }
         withTimeoutOrNull(3000) { session.state.first { it == DeviceSessionState.STOPPED } }
       }
     }
