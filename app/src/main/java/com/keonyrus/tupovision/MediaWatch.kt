@@ -3,6 +3,8 @@ package com.keonyrus.tupovision
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.view.KeyEvent
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -118,11 +120,67 @@ object MediaWatch {
     return true
   }
 
+  private fun callRoute(app: Context): String? = runCatching {
+    val current = app.getSystemService(AudioManager::class.java).communicationDevice
+    current?.takeIf { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }?.productName?.toString()
+  }.getOrNull()
+
+  // The media route may disappear while the glasses own the call microphone.
   private fun correctRoute(app: Context): Boolean {
     if (expected.isEmpty() && !bindGlasses(app)) return false
     val names = bluetoothOutputs(app)
-    val route = bluetoothRoute(app) ?: return false
+    val route = bluetoothRoute(app)
+    if (route == null) return AudioRouter.isRouted && callRoute(app) == expected &&
+        names.none { it != expected }
     return route == expected || (route == expectedRoute && names.singleOrNull() == expected)
+  }
+
+  private var keys: MediaSession? = null
+  private val keyHandler = Handler(Looper.getMainLooper())
+
+  fun releaseKeys() {
+    val session = keys
+    keys = null
+    keyHandler.removeCallbacksAndMessages(null)
+    runCatching { session?.release() }
+  }
+
+  /** Only accept a physical Next key. Never treat phone transport UI, focus loss or pause as a tap. */
+  @Suppress("DEPRECATION")
+  fun listenForNext(app: Context): Boolean {
+    if (keys != null) return true
+    return try {
+      val remote = MediaSession(app, "MetaVisionGlasses")
+      keys = remote
+      remote.setCallback(object : MediaSession.Callback() {
+        override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+          if (keys !== remote || mediaButtonIntent.action != Intent.ACTION_MEDIA_BUTTON) return false
+          val key = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+          if (key.keyCode != KeyEvent.KEYCODE_MEDIA_NEXT) return false
+          if (key.action != KeyEvent.ACTION_DOWN || key.repeatCount != 0) return true
+          val state = Engine.state.value
+          if (!state.standby || !state.touchControl || !state.hasActiveDevice ||
+              SystemClock.uptimeMillis() - key.eventTime !in 0L..1800L) return false
+          val route = bluetoothRoute(app) ?: callRoute(app)
+          if (route == null || !RemoteControl.glassesName(route)) {
+            Engine.log("Next key ignored · no glasses audio route")
+            return false
+          }
+          Engine.log("Received Android Next key")
+          return Engine.acceptGesture(state.running, "Double-tap")
+        }
+      }, keyHandler)
+      remote.setPlaybackState(PlaybackState.Builder()
+          .setActions(PlaybackState.ACTION_SKIP_TO_NEXT)
+          .setState(PlaybackState.STATE_PAUSED, 0L, 0f).build())
+      remote.isActive = true
+      true
+    } catch (e: Exception) {
+      Engine.log("Android media keys unavailable: ${e.javaClass.simpleName}")
+      releaseKeys()
+      false
+    }
   }
 
   fun start(app: Context, packageName: String): Boolean {
@@ -145,15 +203,15 @@ object MediaWatch {
           if (generation != token || manager == null) return
           try {
             sync(sessions.getActiveSessions(listener))
-            handler.postDelayed(this, 1800)
+            handler.postDelayed(this, 1000)
           } catch (_: SecurityException) {
             stop()
             Engine.musicStatus("Allow notification access, then re-enable standby.")
           }
         }
       }
-      handler.postDelayed(refresh, 1800)
-      Engine.musicStatus(if (expected.isBlank()) "Waiting for glasses audio" else "Music shortcut · $expected")
+      handler.postDelayed(refresh, 1000)
+      Engine.musicStatus(if (expected.isBlank()) "Waiting for glasses audio" else "Waiting for music · $expected")
       true
     } catch (_: SecurityException) {
       stop()
@@ -189,7 +247,9 @@ object MediaWatch {
       val token = generation
       val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-          if (token == generation && watched[controller.sessionToken]?.second === this) evaluate()
+          if (token == generation && watched[controller.sessionToken]?.second === this) {
+            evaluate(controller, state)
+          }
         }
         override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) {
           if (token == generation) evaluate()
@@ -201,11 +261,12 @@ object MediaWatch {
     evaluate()
   }
 
-  private fun evaluate() {
+  private fun evaluate(changed: MediaController? = null, event: PlaybackState? = null) {
     val controllers = watched.values.map { it.first }
-    val active = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+    fun code(c: MediaController) = if (c === changed && event != null) event.state else c.playbackState?.state
+    val active = controllers.firstOrNull { code(it) == PlaybackState.STATE_PLAYING }
     val stopped = controllers.all {
-      when (it.playbackState?.state) {
+      when (code(it)) {
         PlaybackState.STATE_PAUSED, PlaybackState.STATE_STOPPED, PlaybackState.STATE_ERROR,
         PlaybackState.STATE_NONE, null -> true
         else -> false
@@ -218,7 +279,12 @@ object MediaWatch {
     if (active != null) previousPlayback = true
     if (edges.update(active != null, stopped, baseline) && active != null) {
       val id = ++candidate
-      if (!allowedScreen() || !Engine.musicEnabled()) return
+      if (!Engine.musicEnabled()) return
+      Engine.log("Selected music app started playback")
+      if (!allowedScreen()) {
+        Engine.musicStatus("Music ignored · lock the phone or open Meta Vision.")
+        return
+      }
       val wasRunning = Engine.state.value.running
       tryPlayback(id, active, wasRunning, 0)
     }
@@ -234,18 +300,24 @@ object MediaWatch {
     val app = context ?: return
     if (id != candidate || !allowedScreen() || !Engine.musicEnabled() ||
         wasRunning != Engine.state.value.running || controller.sessionToken !in watched) return
-    if (controller.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) return
+    if (controller.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
+      Engine.musicStatus("Select This phone in Spotify and route audio to your glasses.")
+      return
+    }
     if (controller.playbackState?.state != PlaybackState.STATE_PLAYING ||
         controller.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL ||
         !correctRoute(app)) {
       // Bluetooth routing and Spotify's local playback flag can settle after PLAYING arrives.
-      if (attempt < 8) handler.postDelayed({ tryPlayback(id, controller, wasRunning, attempt + 1) }, 200)
+      if (attempt < 15) handler.postDelayed({ tryPlayback(id, controller, wasRunning, attempt + 1) }, 200)
       else Engine.musicStatus("Music ignored. Select the glasses as your phone’s media output.")
       return
     }
-    if (!Engine.acceptGesture(wasRunning, "Music")) return
+    if (!Engine.acceptGesture(wasRunning, "Music")) {
+      Engine.musicStatus("Music ignored · wait two seconds after a start or stop.")
+      return
+    }
     runCatching { controller.transportControls.pause() }
-    Engine.musicStatus("Music shortcut · $expected")
+    Engine.musicStatus("Music shortcut received · $expected")
   }
 
   /** A short tone in the glasses: high when the conversation starts, low when it stops. */
