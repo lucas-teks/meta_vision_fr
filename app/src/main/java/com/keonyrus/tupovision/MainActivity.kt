@@ -120,6 +120,9 @@ class MainActivity : ComponentActivity() {
               onUnregister = { Engine.unregister(this) },
               onSignIn = { Engine.signIn(this) },
               onStart = { Engine.start(::requestWearablesPermission) },
+              onArm = { Engine.arm(::requestWearablesPermission) },
+              onNotifications = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                  .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
               onCopyLog = ::copyLog,
               onNotificationAccess = ::openNotificationAccess,
           )
@@ -130,7 +133,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    Engine.visible = true
     Engine.refreshEnvironment()
+  }
+
+  override fun onPause() {
+    Engine.visible = false
+    super.onPause()
   }
 
   private fun requestAndroidPermissions() {
@@ -170,6 +179,8 @@ private fun Screen(
     onUnregister: () -> Unit,
     onSignIn: () -> Unit,
     onStart: () -> Unit,
+    onArm: () -> Unit,
+    onNotifications: () -> Unit,
     onCopyLog: () -> Unit,
     onNotificationAccess: () -> Unit,
 ) {
@@ -207,7 +218,7 @@ private fun Screen(
         Provider(state, onSignIn)
         Preferences(state, onCopyLog, onNotificationAccess)
       } else {
-        Conversation(state, ready, onStart)
+        Conversation(state, ready, onStart, onArm, onNotifications)
         if (!ready && !state.running) {
           if (!connected) Devices(state, onGrantPermissions, onInstallMetaAi, onRegister, onUnregister)
           if (!accountReady) Provider(state, onSignIn)
@@ -219,7 +230,8 @@ private fun Screen(
 }
 
 @Composable
-private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit) {
+private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, onArm: () -> Unit,
+    onNotifications: () -> Unit) {
   var draft by rememberSaveable { mutableStateOf("") }
   Panel {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -229,7 +241,7 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit) {
       Text(if (state.streaming) "Continuous video" else "Photos on request", style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.primary)
     }
-    Text(state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+    Text(if (state.standby && !state.running) "Standby" else state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     Text(state.cameraStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.running) Text(state.audioStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.requestStatus.isNotBlank()) Text(state.requestStatus, style = MaterialTheme.typography.bodyMedium,
@@ -243,13 +255,49 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit) {
       LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     Button(onClick = { if (state.running) Engine.stop() else onStart() },
-        enabled = state.running || ready, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+        enabled = state.running || (ready && !state.arming), modifier = Modifier.fillMaxWidth().height(54.dp)) {
       Text(when {
         state.running -> "Stop conversation"
         state.geminiLive -> "Start Gemini Live"
         state.streaming -> "Start with video"
         else -> "Start conversation"
       })
+    }
+    if (ready || state.standby || state.arming) {
+      if (!state.running || state.standby) {
+        Toggle(if (state.arming) "Preparing standby…" else "Hands-free standby",
+            state.standby || state.arming, state.standby || state.arming || state.notificationsAllowed) {
+          if (it) onArm() else Engine.disarm()
+        }
+        if (!state.notificationsAllowed) {
+          OutlinedButton(onClick = onNotifications) { Text("Allow notifications for standby") }
+        }
+      }
+      val phrase = if (state.streaming) "start with video" else "start conversation"
+      if (!state.running) {
+        val voice = if (state.voiceControl) "Say “$phrase”" else ""
+        val touch = if (state.touchControl) "double-tap the temple when ready" else ""
+        val options = listOf(voice, touch).filter { it.isNotEmpty() }.joinToString(" or ")
+        if (options.isNotEmpty()) Text(options.replaceFirstChar { it.uppercase() } + ".",
+            style = MaterialTheme.typography.bodySmall)
+        if (!state.standby && state.voiceControl)
+          Text("Standby listens locally with the microphone, even with the screen off. This uses extra battery.",
+              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.streaming && state.musicControl)
+          Text("The music shortcut can also start video.", style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.running && !state.geminiLive) {
+        Text("Say “stop the conversation” to end this session.", style = MaterialTheme.typography.bodySmall)
+      }
+      if (state.standby || state.running) {
+        val feedback = listOf(state.voiceStatus, state.touchStatus, state.musicStatus)
+            .filter { it.isNotBlank() }
+        if (feedback.isNotEmpty()) Text(feedback.joinToString("\n"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        if (state.running && state.touchStatus == "Double-tap ready") {
+          Text("Double-tap the glasses to stop.", style = MaterialTheme.typography.bodySmall)
+        }
+      }
     }
     if (!ready && !state.running) {
       Text("Finish setup below to start.", style = MaterialTheme.typography.bodySmall)
@@ -267,9 +315,9 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit) {
         Button(onClick = { Engine.submit(draft, true); draft = "" },
             modifier = Modifier.weight(1.6f), enabled = listening) { Text("Ask with photo") }
       }
-      Text("Say “photo”, “take a photo”, “what’s in front of me?” or “stop conversation”.",
+      Text("Try “photo”, “take a photo” or “what’s in front of me?”.",
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      if (state.wakeWord.isNotBlank()) Text("Start voice commands with “${state.wakeWord}”.",
+      if (state.wakeWord.isNotBlank()) Text("Start questions with “${state.wakeWord}”.",
           style = MaterialTheme.typography.bodySmall)
     }
   }
@@ -310,7 +358,7 @@ private fun Devices(state: UiState, grant: () -> Unit, install: () -> Unit, link
     if (!state.registered) Button(onClick = link, enabled = state.permissionsGranted && state.metaInstalled) { Text("Connect glasses") }
     else {
       Status(state.hasActiveDevice, if (state.hasActiveDevice) "Ready to use" else "Put on your glasses and check Bluetooth")
-      TextButton(onClick = unlink, enabled = !state.running) { Text("Unlink") }
+      TextButton(onClick = unlink, enabled = !state.locked) { Text("Unlink") }
     }
     TextButton(onClick = { help = !help }) { Text(if (help) "Hide connection help" else "Connection help") }
     if (help) Text("In Meta AI, open Settings → App info. Enable Developer Mode by tapping App version five times, and install Device Access Toolkit if offered. Then return here to link. Camera permission is requested at start.",
@@ -322,15 +370,15 @@ private fun Devices(state: UiState, grant: () -> Unit, install: () -> Unit, link
 private fun Provider(state: UiState, onSignIn: () -> Unit) {
   Panel("Assistant") {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      FilterChip(selected = !state.liveMode, onClick = { Engine.setLiveMode(false) }, enabled = !state.running,
+      FilterChip(selected = !state.liveMode, onClick = { Engine.setLiveMode(false) }, enabled = !state.locked,
           label = { Text("ChatGPT") }, modifier = Modifier.weight(1f))
-      FilterChip(selected = state.liveMode, onClick = { Engine.setLiveMode(true) }, enabled = !state.running,
+      FilterChip(selected = state.liveMode, onClick = { Engine.setLiveMode(true) }, enabled = !state.locked,
           label = { Text("Gemini") }, modifier = Modifier.weight(1f))
     }
     if (state.liveMode) {
       Status(state.geminiKeySet, if (state.geminiKeySet) "API key saved" else "Gemini API key required")
       if (state.geminiKeySet) {
-        TextButton(onClick = { Engine.clearGeminiKey() }, enabled = !state.running) { Text("Remove key") }
+        TextButton(onClick = { Engine.clearGeminiKey() }, enabled = !state.locked) { Text("Remove key") }
       } else {
         var key by remember { mutableStateOf("") }
         OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true,
@@ -340,7 +388,7 @@ private fun Provider(state: UiState, onSignIn: () -> Unit) {
         Button(onClick = { Engine.setGeminiKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save key") }
       }
       if (!state.geminiLive) OutlinedTextField(value = state.geminiModel, onValueChange = Engine::setGeminiModel,
-          label = { Text("Gemini model") }, singleLine = true, enabled = !state.running,
+          label = { Text("Gemini model") }, singleLine = true, enabled = !state.locked,
           modifier = Modifier.fillMaxWidth())
       Text(if (state.geminiLive) "Gemini Live uses your Google AI Studio key and live audio." else "If the default Gemini model stays busy, the final retry uses Flash-Lite.",
           style = MaterialTheme.typography.bodySmall)
@@ -351,14 +399,14 @@ private fun Provider(state: UiState, onSignIn: () -> Unit) {
       } else {
         var modelMenu by remember { mutableStateOf(false) }
         Box {
-          OutlinedButton(onClick = { modelMenu = true }, enabled = !state.running) { Text(state.model) }
+          OutlinedButton(onClick = { modelMenu = true }, enabled = !state.locked) { Text(state.model) }
           DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
             state.models.forEach { id ->
               DropdownMenuItem(text = { Text(id) }, onClick = { Engine.setModel(id); modelMenu = false })
             }
           }
         }
-        TextButton(onClick = { Engine.signOut() }, enabled = !state.running) { Text("Sign out") }
+        TextButton(onClick = { Engine.signOut() }, enabled = !state.locked) { Text("Sign out") }
       }
       Text("Requests use your eligible ChatGPT plan limits.", style = MaterialTheme.typography.bodySmall)
     }
@@ -367,10 +415,9 @@ private fun Provider(state: UiState, onSignIn: () -> Unit) {
 
 @Composable
 private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess: () -> Unit) {
-  var advanced by rememberSaveable { mutableStateOf(false) }
   var diagnostics by rememberSaveable { mutableStateOf(false) }
   Panel("Voice & speech") {
-    Toggle("Glasses microphone", state.glassesMic, !state.running, Engine::setGlassesMic)
+    Toggle("Glasses microphone", state.glassesMic, !state.locked, Engine::setGlassesMic)
     Text("If Bluetooth speech is inaccurate, turn this off to try your phone microphone.", style = MaterialTheme.typography.bodySmall)
     if (state.geminiLive) Text("Gemini Live controls voice speed and listens directly. Android wake words apply in standard mode.",
         style = MaterialTheme.typography.bodySmall)
@@ -378,43 +425,53 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
       Text("Speech speed: ${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.bodyMedium)
       Slider(value = state.speechRate, onValueChange = Engine::setSpeechRate, valueRange = 0.5f..1.3f)
       OutlinedTextField(value = state.language, onValueChange = Engine::setLanguage, singleLine = true,
-          enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Language (e.g. en-IN)") })
+          enabled = !state.locked, modifier = Modifier.fillMaxWidth(), label = { Text("Language (e.g. en-IN)") })
       OutlinedTextField(value = state.wakeWord, onValueChange = Engine::setWakeWord, singleLine = true,
-          enabled = !state.running, modifier = Modifier.fillMaxWidth(), label = { Text("Optional voice wake word") })
+          enabled = !state.locked, modifier = Modifier.fillMaxWidth(), label = { Text("Optional voice wake word") })
     }
   }
   Panel("Camera") {
-    Toggle("Continuous video", state.streaming, !state.running, Engine::setStreaming)
+    Toggle("Continuous video", state.streaming, !state.locked, Engine::setStreaming)
     if (state.streaming) {
       Text("Video streams from the glasses to your phone during the conversation. Each question sends an image to the assistant. The camera indicator stays active.",
           style = MaterialTheme.typography.bodySmall)
       if (state.liveMode) {
-        Toggle("Gemini Live", state.shareLive, !state.running, Engine::setShareLive)
+        Toggle("Gemini Live", state.shareLive, !state.locked, Engine::setShareLive)
         Text("Shares microphone audio and up to one video frame per second with Google throughout the session. API charges may apply.",
             style = MaterialTheme.typography.bodySmall)
       }
     } else {
       Text("The camera opens for photo commands and direct questions about the view. Ordinary questions use text only.",
           style = MaterialTheme.typography.bodySmall)
-      Toggle("Full-resolution photos (slower)", state.fullResolution, !state.running, Engine::setFullResolution)
+      Toggle("Full-resolution photos (slower)", state.fullResolution, !state.locked, Engine::setFullResolution)
     }
-    if (state.running) Text("Stop the conversation to change camera settings.", style = MaterialTheme.typography.bodySmall)
+    if (state.locked) Text("Stop the conversation and switch off standby on Home to change controls.", style = MaterialTheme.typography.bodySmall)
   }
-  Panel("Advanced") {
-    TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced options" else "Show advanced options") }
-    if (advanced) {
-      if (state.streaming) Text("Start video from Home. Standby gestures are available in photo mode.", style = MaterialTheme.typography.bodySmall)
-      else {
-        Toggle("Standby gesture (experimental)", state.standby, true, Engine::setStandby)
-        if (!state.mediaAccess) OutlinedButton(onClick = notificationAccess) { Text("Allow notification access") }
-        OutlinedTextField(value = state.triggerPackage, onValueChange = Engine::setTriggerPackage,
-            enabled = !state.standby, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Standby music app") })
-        Text("Optional: starts/stops the voice conversation using your existing music gesture. It never starts the camera.",
-            style = MaterialTheme.typography.bodySmall)
-      }
+  Panel("Hands-free controls") {
+    Text("Choose controls here, then enable Hands-free standby on Home. They start the selected camera mode. Stopping returns to standby.",
+        style = MaterialTheme.typography.bodySmall)
+    Toggle("Voice start", state.voiceControl, !state.locked, Engine::setVoiceControl)
+    if (state.voiceControl) {
+      Text("Use “start with video” in video mode or “start conversation” in photo mode. Say “stop the conversation” to finish. Start phrases are recognized on this phone in English.",
+          style = MaterialTheme.typography.bodySmall)
     }
-    HorizontalDivider()
+    Toggle("Glasses double-tap", state.touchControl, !state.locked, Engine::setTouchControl)
+    if (state.touchControl) Text("Double-tap the touch panel when Home shows “Double-tap ready”. Availability depends on Meta’s experimental touch support.",
+        style = MaterialTheme.typography.bodySmall)
+    Toggle("Spotify shortcut", state.musicControl, !state.locked, Engine::setMusicControl)
+    if (state.musicControl) {
+      Text("In Meta AI, assign tap and hold to Music. Sign in to Spotify and select the glasses for media output. Use the gesture on the lock screen or with Meta Vision open.",
+          style = MaterialTheme.typography.bodySmall)
+      Text("Android reports playback only. Starting music through another control can also start video or stop a session. Leave this off if double-tap works.",
+          style = MaterialTheme.typography.bodySmall)
+      if (!state.mediaAccess) OutlinedButton(onClick = notificationAccess) { Text("Allow notification access") }
+      else Status(true, "Notification access allowed")
+      OutlinedTextField(value = state.triggerPackage, onValueChange = Engine::setTriggerPackage,
+          enabled = !state.locked, singleLine = true, modifier = Modifier.fillMaxWidth(),
+          label = { Text("Music app package") })
+    }
+  }
+  Panel("Diagnostics") {
     TextButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide diagnostics" else "Show diagnostics") }
     if (diagnostics) {
       Text("Session: ${state.sessionState}")
