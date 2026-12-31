@@ -30,6 +30,7 @@ class Stt(private val context: Context, private val callbacks: Callbacks) {
   private var recognizer: SpeechRecognizer? = null
   private var generation = 0L
   private var active = false
+  private val timers = android.os.Handler(android.os.Looper.getMainLooper())
 
   fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -63,6 +64,7 @@ class Stt(private val context: Context, private val callbacks: Callbacks) {
   fun cancel() = destroy()
 
   fun destroy() {
+    timers.removeCallbacksAndMessages(null)
     active = false
     generation += 1
     val previous = recognizer
@@ -80,7 +82,17 @@ class Stt(private val context: Context, private val callbacks: Callbacks) {
     override fun onBeginningOfSpeech() { if (current()) callbacks.onSpeechStart() }
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    private val turn = SpeechTurn()
+    private fun awaitFinal() {
+      timers.removeCallbacksAndMessages(null)
+      timers.postDelayed({
+        if (current()) {
+          active = false
+          callbacks.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+      }, 3500L)
+    }
+    override fun onEndOfSpeech() { if (current()) awaitFinal() }
     override fun onError(error: Int) {
       if (!current()) return
       active = false
@@ -95,7 +107,17 @@ class Stt(private val context: Context, private val callbacks: Callbacks) {
       callbacks.onFinal(firstResult(results), score)
     }
     override fun onPartialResults(partialResults: Bundle?) {
-      if (current()) callbacks.onPartial(firstResult(partialResults))
+      if (!current()) return
+      val draft = firstResult(partialResults)
+      if (draft.isBlank() || !turn.update(draft, android.os.SystemClock.elapsedRealtime())) return
+      callbacks.onPartial(draft)
+      timers.removeCallbacksAndMessages(null)
+      timers.postDelayed({
+        if (current()) {
+          awaitFinal()
+          runCatching { recognizer?.stopListening() }
+        }
+      }, 2100L)
     }
     override fun onEvent(eventType: Int, params: Bundle?) {}
   }
