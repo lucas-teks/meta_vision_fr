@@ -79,6 +79,10 @@ data class UiState(
     val glassesMic: Boolean = true,
     val speechRate: Float = 0.85f,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val geminiLiveModel: String = GeminiLive.MODEL,
+    val geminiModels: List<GeminiModel> = emptyList(),
+    val loadingGemini: Boolean = false,
+    val modelNotice: String = "",
     val wakeWord: String = "",
     val language: String = "en-IN",
     val audioStatus: String = "Microphone idle",
@@ -148,7 +152,9 @@ object Engine {
   private val offline by lazy { OfflineCommands(app) }
   var visible = false
   private var feed: VideoFeed? = null
-  private val gemini = GeminiClient()
+  private val googleNetwork by lazy { GeminiNetwork(app) }
+  private val gemini by lazy { GeminiClient(route = googleNetwork::route) }
+  private var catalogJob: Job? = null
   private var live: GeminiLive? = null
   private var liveTimer: Job? = null
   private var liveHandle: String? = null
@@ -179,6 +185,7 @@ object Engine {
           model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL,
           glassesMic = prefs.getBoolean("glasses_mic", true),
           speechRate = prefs.getFloat("speech_rate", 0.85f).coerceIn(0.5f, 1.3f),
+          geminiLiveModel = prefs.getString("gemini_live_model", GeminiLive.MODEL) ?: GeminiLive.MODEL,
           geminiModel = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL,
           wakeWord = prefs.getString("wake_word", "") ?: "",
           language = prefs.getString("language", "en-IN") ?: "en-IN",
@@ -198,6 +205,7 @@ object Engine {
     }
     refreshEnvironment()
     if (_state.value.signedIn) refreshModels()
+    if (_state.value.liveMode && _state.value.geminiKeySet) refreshGeminiModels()
   }
 
   /** Re-reads what can change while the app is in the background: installs and permissions. */
@@ -401,8 +409,55 @@ object Engine {
   }
 
   fun setGeminiModel(value: String) {
-    update { it.copy(geminiModel = value) }
-    prefs().edit().putString("gemini_model", value).apply()
+    val state = _state.value
+    if (state.locked || state.geminiModels.none { it.id == value && it.supports(state.geminiLive) }) return
+    if (state.geminiLive) {
+      update { it.copy(geminiLiveModel = value) }
+      prefs().edit().putString("gemini_live_model", value).apply()
+    } else {
+      update { it.copy(geminiModel = value) }
+      prefs().edit().putString("gemini_model", value).apply()
+    }
+  }
+
+  fun refreshGeminiModels() {
+    if (catalogJob?.isActive == true || !_state.value.geminiKeySet) return
+    catalogJob = scope.launch {
+      update { it.copy(loadingGemini = true, modelNotice = "Checking models with Google…") }
+      try {
+        val key = SecureStore.get(app, GEMINI_KEY) ?: error("Save a Gemini key first.")
+        val choices = withTimeoutOrNull(35_000L) {
+          gemini.listModels(key) { message -> update { it.copy(modelNotice = message) } }
+        } ?: throw java.net.SocketTimeoutException()
+        if (!isActive) return@launch
+        val current = _state.value
+        val normal = if (current.locked) current.geminiModel else
+            GeminiModel.preferred(choices, current.geminiModel, false)
+        val liveId = if (current.locked) current.geminiLiveModel else
+            GeminiModel.preferred(choices, current.geminiLiveModel, true)
+        val adjusted = normal != current.geminiModel || liveId != current.geminiLiveModel
+        if (adjusted) prefs().edit().putString("gemini_model", normal)
+            .putString("gemini_live_model", liveId).apply()
+        val message = when {
+          choices.isEmpty() -> "Google returned no Gemini models for this key."
+          adjusted -> "Updated unavailable selections. Check the selected model below."
+          else -> "Google returned ${choices.size} Gemini models."
+        }
+        update { it.copy(geminiModels = choices, geminiModel = normal, geminiLiveModel = liveId,
+            modelNotice = message, error = it.error?.takeUnless { err -> err.contains(GEMINI_DNS_HELP) }) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val message = when (e) {
+          is java.net.UnknownHostException -> GEMINI_DNS_HELP
+          is ApiException -> e.message ?: "Google rejected the model lookup."
+          else -> "Cannot load Gemini models. Check your connection and refresh."
+        }
+        update { it.copy(modelNotice = message) }
+      } finally {
+        if (isActive) update { it.copy(loadingGemini = false) }
+      }
+    }
   }
 
   fun setWakeWord(value: String) {
@@ -419,6 +474,7 @@ object Engine {
     if (_state.value.locked || _state.value.liveMode == value) return
     update { it.copy(liveMode = value, shareLive = false, question = "", answer = "", frame = null, error = null) }
     prefs().edit().putBoolean("live_mode", value).putBoolean("gemini_live_video", false).apply()
+    if (value) refreshGeminiModels()
   }
 
   /** The key stays on this phone, encrypted; it is only ever sent to Google. */
@@ -426,15 +482,18 @@ object Engine {
     val key = value.trim()
     if (key.isEmpty()) return
     SecureStore.put(app, GEMINI_KEY, key)
-    update { it.copy(geminiKeySet = true) }
+    catalogJob?.cancel()
+    update { it.copy(geminiKeySet = true, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
     setLiveMode(true)
+    refreshGeminiModels()
     log("Gemini key saved")
   }
 
   fun clearGeminiKey() {
     if (_state.value.running && _state.value.liveMode) stop()
     SecureStore.put(app, GEMINI_KEY, null)
-    update { it.copy(geminiKeySet = false) }
+    catalogJob?.cancel()
+    update { it.copy(geminiKeySet = false, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
     setLiveMode(false)
     log("Gemini key deleted")
   }
@@ -1169,6 +1228,7 @@ object Engine {
       val settings = _state.value
       if (settings.liveMode) {
         val key = SecureStore.get(app, GEMINI_KEY) ?: error("Save a Gemini API key first")
+        update { it.copy(requestStatus = "Asking ${settings.geminiModel}…") }
         val reply = gemini.generate(key, settings.geminiModel, instructions(jpeg != null), history.toList(), question, jpeg) { status ->
           log(status)
           update { it.copy(requestStatus = status) }
@@ -1233,15 +1293,18 @@ object Engine {
       shutdown()
       return
     } catch (e: Exception) {
+      val dnsFailure = _state.value.liveMode && e is java.net.UnknownHostException
       val sharedLimit = SpeechRecovery.subscriptionLimit(_state.value.liveMode, e.message)
       val limit = sharedLimit || (e is ApiException && e.status == 429)
       fail(
-          if (sharedLimit) "ChatGPT subscription sharing limit reached. Wait for the reset or select Gemini in Settings."
+          if (dnsFailure) GEMINI_DNS_HELP
+          else if (sharedLimit) "ChatGPT subscription sharing limit reached. Wait for the reset or select Gemini in Settings."
           else if (limit) "Assistant rate or usage limit reached."
           else "${if (_state.value.liveMode) "Gemini" else "ChatGPT"} request failed: ${e.message}",
       )
       update { it.copy(phase = Phase.SPEAKING, requestStatus = "") }
-      tts?.speak(if (sharedLimit) "ChatGPT sharing limit reached. Wait for the reset or switch to Gemini."
+      tts?.speak(if (dnsFailure) "I couldn't reach Google. Check your internet connection and try again."
+          else if (sharedLimit) "ChatGPT sharing limit reached. Wait for the reset or switch to Gemini."
           else if (_state.value.liveMode && e is ApiException && e.status == 503)
           "Gemini is busy. Please try again later." else spokenError(limit))
       awaitSpeechEnd()
@@ -1303,6 +1366,8 @@ object Engine {
     live?.stop()
     val events = LiveEvents()
     val session = GeminiLive(
+        network = googleNetwork,
+        selectedModel = _state.value.geminiLiveModel,
         apiKey = key,
         instructions = "You are a voice assistant receiving live audio and frames from the user's glasses. " +
             "Answer briefly in the user's language. When asked to take a photo or describe the view, " +
