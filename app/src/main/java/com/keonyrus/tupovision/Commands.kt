@@ -30,6 +30,8 @@ object Commands {
       RegexOption.IGNORE_CASE)
 
   fun parse(raw: String, wakeWord: String = ""): Request {
+    // Ending a session must always work, even when ordinary questions need a wake word.
+    if (RemoteControl.command(raw) == RemoteControl.Command.STOP) return Request(Action.STOP)
     var heard = raw.trim().replace(spaces, " ")
     val wake = wakeWord.trim()
     if (wake.isNotEmpty()) {
@@ -39,8 +41,11 @@ object Commands {
     }
     val clean = heard.replace('’', '\'').replace(punctuation, "")
     if (clean.isBlank() || clean.none { it.isLetterOrDigit() }) return Request(Action.IGNORE)
-    if (clean.equals("stop conversation", true) || clean.equals("end conversation", true))
-      return Request(Action.STOP)
+    when (RemoteControl.command(clean)) {
+      RemoteControl.Command.STOP -> return Request(Action.STOP)
+      RemoteControl.Command.VIDEO, RemoteControl.Command.VOICE -> return Request(Action.IGNORE)
+      RemoteControl.Command.NONE -> Unit
+    }
     val photo = capture.matchEntire(clean)
     if (photo != null) return Request(Action.PHOTO, photo.groupValues[1].trim().ifEmpty { DEFAULT_PHOTO })
     if (look.matches(clean)) return Request(Action.LOOK, heard)
