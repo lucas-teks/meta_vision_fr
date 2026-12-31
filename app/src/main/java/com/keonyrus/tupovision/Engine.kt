@@ -93,6 +93,9 @@ data class UiState(
     val standby: Boolean = false,
     val arming: Boolean = false,
     val voiceControl: Boolean = true,
+    val localQuestions: Boolean = true,
+    val phoneStandby: Boolean = false,
+    val speechHint: String = "",
     val touchControl: Boolean = true,
     val musicControl: Boolean = false,
     val voiceStatus: String = "",
@@ -159,6 +162,7 @@ object Engine {
   private var tts: Tts? = null
   private var voiceActive = false
   private var turnJob: Job? = null
+  private var localSpeech = false
   private var errorStreak = 0
   private val history = ArrayDeque<Turn>()
 
@@ -181,6 +185,8 @@ object Engine {
           fullResolution = prefs.getBoolean("full_resolution", false),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
           liveMode = prefs.getBoolean("live_mode", false),
+          localQuestions = prefs.getBoolean("local_questions", true),
+          phoneStandby = prefs.getBoolean("phone_standby", false),
           voiceControl = prefs.getBoolean("voice_control", true),
           touchControl = prefs.getBoolean("touch_control", true),
           musicControl = prefs.getBoolean("music_control", false),
@@ -436,6 +442,18 @@ object Engine {
     prefs().edit().putString("trigger_package", value).apply()
   }
 
+  fun setLocalQuestions(value: Boolean) {
+    if (_state.value.locked) return
+    update { it.copy(localQuestions = value) }
+    prefs().edit().putBoolean("local_questions", value).apply()
+  }
+
+  fun setPhoneStandby(value: Boolean) {
+    if (_state.value.locked) return
+    update { it.copy(phoneStandby = value) }
+    prefs().edit().putBoolean("phone_standby", value).apply()
+  }
+
   fun setVoiceControl(value: Boolean) {
     if (_state.value.locked) return
     update { it.copy(voiceControl = value) }
@@ -525,6 +543,7 @@ object Engine {
   }
 
   fun disarm() {
+    MediaWatch.releaseKeys()
     armJob?.cancel()
     armJob = null
     MediaWatch.stop()
@@ -570,7 +589,7 @@ object Engine {
       }
       val settings = _state.value
       if (settings.touchControl) launch {
-        TouchInput.standalone(selector, { value -> update { it.copy(touchStatus = value) } }) {
+        TouchInput.standalone(selector, ::touchFeedback) {
           acceptGesture(false, "Double-tap")
         }
       }
@@ -582,7 +601,7 @@ object Engine {
   private suspend fun listenForStart(settings: UiState) {
     repeat(3) { attempt ->
       try {
-        val routed = settings.glassesMic && AudioRouter.enable(app)
+        val routed = settings.glassesMic && !settings.phoneStandby && AudioRouter.enable(app)
         val device = if (routed) AudioRouter.inputDevice(app) else null
         offline.waitFor(settings.streaming, false, device) { bluetooth ->
           update { it.copy(voiceStatus = when (bluetooth) {
@@ -632,11 +651,20 @@ object Engine {
     stop()
   }
 
+  private fun touchFeedback(value: String) {
+    val state = _state.value
+    if (value == "Double-tap ready") MediaWatch.releaseKeys()
+    val fallback = value.startsWith(TouchInput.UNAVAILABLE) && state.standby &&
+        state.touchControl && MediaWatch.listenForNext(app)
+    update { it.copy(touchStatus = if (fallback) "$value\nTrying Android Next Track · double-tap if Android routes the key here."
+        else value) }
+  }
+
   private fun watchPhotoTouch() {
     val state = _state.value
     if (!state.running || state.streaming || !state.touchControl || !state.standby) return
     photoTouch = scope.launch {
-      TouchInput.standalone(selector, { value -> update { it.copy(touchStatus = value) } }) {
+      TouchInput.standalone(selector, ::touchFeedback) {
         acceptGesture(true, "Double-tap")
       }
     }
@@ -752,7 +780,7 @@ object Engine {
         update { it.copy(cameraStatus = stage, sessionState = stage) }
       }, ::pausedOnGlasses, { session ->
         if (_state.value.touchControl) {
-          TouchInput.attach(session, { value -> update { it.copy(touchStatus = value) } }) {
+          TouchInput.attach(session, ::touchFeedback) {
             acceptGesture(true, "Double-tap")
           }
         }
@@ -800,6 +828,7 @@ object Engine {
     update {
       it.copy(
           running = false,
+          speechHint = "",
           phase = Phase.IDLE,
           partial = "",
           sessionState = "—",
@@ -842,8 +871,9 @@ object Engine {
     voiceActive = true
     restoreAudio()
     if (!voiceActive) return
+    localSpeech = _state.value.localQuestions && speechLanguage().substringBefore('-').equals("en", true)
     val recognizer = stt ?: Stt(app, sttCallbacks).also { stt = it }
-    if (!recognizer.isAvailable()) {
+    if (!localSpeech && !recognizer.isAvailable()) {
       fail("This phone has no speech recognition service")
       shutdown()
       return
@@ -859,11 +889,51 @@ object Engine {
       it.copy(phase = Phase.LISTENING, partial = "", requestStatus = "",
           cameraStatus = cameraIdle(), sessionState = if (it.streaming) "Video streaming" else "Camera closed")
     }
+    if (localSpeech) {
+      listenJob = scope.launch(start = CoroutineStart.LAZY) {
+        val heard = try {
+          offline.waitFor(_state.value.streaming, false, AudioRouter.inputDevice(app),
+              partial = { value -> update { it.copy(partial = value, speechHint = "") } }) { bluetooth ->
+            update { it.copy(audioStatus = when (bluetooth) {
+              true -> "Bluetooth microphone · English on device"
+              false -> "Phone microphone · English on device"
+              null -> "Microphone paused by Android"
+            }) }
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          fallbackSpeech(e)
+          return@launch
+        } catch (e: LinkageError) {
+          fallbackSpeech(e)
+          return@launch
+        }
+        // AudioRecord has been released before starting the answer or a stop listener.
+        listenJob = null
+        if (voiceActive && heard.isNotBlank()) onUtterance(heard, null)
+      }
+      listenJob?.start()
+      return
+    }
     try {
       stt?.start(speechLanguage())
     } catch (e: Exception) {
       log("Speech recognition did not start: ${e.message}")
       listenAfter(1000)
+    }
+  }
+
+  private fun fallbackSpeech(e: Throwable) {
+    localSpeech = false
+    listenJob = null
+    log("Local recognition unavailable: ${e.javaClass.simpleName}")
+    if (stt?.isAvailable() != true) {
+      fail("No speech recognizer available. Check microphone permissions.")
+      shutdown()
+    } else {
+      update { it.copy(speechHint = "Using Android speech recognition. Please repeat.") }
+      listenAfter(350)
     }
   }
 
@@ -920,10 +990,20 @@ object Engine {
     if (!voiceActive || turnJob?.isActive == true || _state.value.phase != Phase.LISTENING) return
     val intent = Commands.spoken(text, _state.value.wakeWord, confidence)
     if (intent.action == Commands.Action.IGNORE) {
-      update { it.copy(partial = "") }
+      val wake = _state.value.wakeWord.trim()
+      val hint = when {
+        text.isBlank() -> "No final words received. Please repeat."
+        wake.isNotEmpty() && Commands.parse(text, wake).action == Commands.Action.IGNORE ->
+            "Start questions with “$wake” or clear the wake word in Settings."
+        RemoteControl.command(text) != RemoteControl.Command.NONE -> "Conversation already started. Ask a question."
+        else -> "Speech unclear. Please repeat."
+      }
+      log("Question skipped · $hint")
+      update { it.copy(partial = "", speechHint = hint) }
       listenAfter(250)
       return
     }
+    log("Speech accepted · ${intent.action}")
     dispatch(intent, text.trim())
   }
 
@@ -948,7 +1028,14 @@ object Engine {
     }
     listenJob?.cancel()
     stt?.cancel()
-    turnJob = scope.launch { runTurn(intent, heard) }
+    val previous = listenJob
+    listenJob = null
+    update { it.copy(speechHint = "", partial = "", requestStatus = "Preparing question") }
+    turnJob = scope.launch(start = CoroutineStart.LAZY) {
+      previous?.join()
+      runTurn(intent, heard)
+    }
+    turnJob?.start()
   }
 
   /** Release the Bluetooth call route and start a fresh, official still-camera session. */
@@ -1019,6 +1106,7 @@ object Engine {
     } else null
     val preview = withContext(Dispatchers.Default) { jpeg?.let { Frames.preview(it) } }
     update { it.copy(frame = preview, cameraStatus = cameraIdle(), phase = Phase.THINKING) }
+    log("Sending question to " + if (_state.value.liveMode) "Gemini" else "ChatGPT")
     if (jpeg != null) log(if (video && !photo) "Current video frame attached" else "Still photo attached")
 
     listenForStop()
