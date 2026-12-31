@@ -30,6 +30,9 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Verify and bundle offline voice commands
+        run: bash tools/prepare-voice.sh
+
       # The signing key lives only in the repository's Actions secrets. Forks and pull requests do
       # not get secrets, so their builds fall back to a throwaway key.
       - name: Prepare signing key
@@ -62,6 +65,15 @@ jobs:
           for report in reports:
               print("Unit tests", report.get("name"), report.get("tests"), "failures", report.get("failures"), "errors", report.get("errors"))
           PY
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -tq "$apk"
+          unzip -p "$apk" assets/wake-model.zip | cmp - app/build/generated/wakeAssets/wake-model.zip
+          for lib in libvosk.so libjnidispatch.so; do
+            unzip -Z1 "$apk" "lib/arm64-v8a/$lib"
+          done
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose "$apk"
+          sha256sum "$apk"
 
       - name: Remove signing key from the runner
         if: always()
@@ -80,7 +92,7 @@ jobs:
           git init -q -b ci
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          git add STATUS errors.log build-tail.log
           git commit -q -m "Build ${{ github.run_number }}: ${{ steps.build.outcome }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci
 
@@ -109,3 +121,6 @@ jobs:
             --target "${{ github.sha }}" \
             --title "Meta Vision build ${{ github.run_number }}" \
             --notes-file notes.md
+          gh release download latest --pattern meta-vision.apk --dir "$RUNNER_TEMP/check"
+          echo "$SHA256  $RUNNER_TEMP/check/meta-vision.apk" | sha256sum --check
+          echo "Verified published meta-vision.apk SHA-256 $SHA256"
