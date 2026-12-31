@@ -47,4 +47,30 @@ class SpeechTurnTest {
     assertEquals(Commands.Action.IGNORE, Commands.spoken(turn.result("read this"),"hello",null).action)
     assertEquals(Commands.Action.QUESTION, Commands.spoken(turn.result("hello who are you"),"hello",null).action)
   }
+
+  @Test fun disconnectedSpeechCannotLoopForever() {
+    val r = SpeechRecovery()
+    r.begin(false)
+    assertEquals(SpeechRecovery.Next.LOCAL_ENGLISH, r.disconnected(true, true))
+    assertEquals(SpeechRecovery.Next.ANDROID_DEVICE, r.disconnected(true, true))
+    assertEquals(SpeechRecovery.Next.RECONNECT, r.disconnected(true, true))
+    repeat(5) { assertEquals(SpeechRecovery.Next.END, r.disconnected(true, true)) }
+  }
+
+  @Test fun dontRetryABrokenLocalModelOrSwitchLanguages() {
+    val r = SpeechRecovery()
+    r.begin(true)
+    assertEquals(SpeechRecovery.Next.RECONNECT, r.disconnected(true, false))
+    assertEquals(SpeechRecovery.Next.END, r.disconnected(true, false))
+    r.begin(false)
+    assertEquals(SpeechRecovery.Next.ANDROID_DEVICE, r.disconnected(false, true))
+  }
+
+  @Test fun distinguishSharingLimitFromOtherFailures() {
+    val message = "The ChatGPT user has reached their Subscription Sharing usage limit."
+    assertTrue(SpeechRecovery.subscriptionLimit(false, message))
+    assertFalse(SpeechRecovery.subscriptionLimit(true, message))
+    assertFalse(SpeechRecovery.subscriptionLimit(false, "Speech recognition error 11"))
+    assertFalse(SpeechRecovery.subscriptionLimit(false, null))
+  }
 }
