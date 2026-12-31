@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, hands-free-remote-controls]
   workflow_dispatch:
 
 # The job publishes the APK as a release and pushes the build result to the `ci` branch.
@@ -36,6 +36,7 @@ jobs:
       # The signing key lives only in the repository's Actions secrets. Forks and pull requests do
       # not get secrets, so their builds fall back to a throwaway key.
       - name: Prepare signing key
+        if: github.ref == 'refs/heads/main'
         id: signing
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
@@ -81,7 +82,7 @@ jobs:
 
       # The result goes to the `ci` branch too, so a build can be checked with plain git.
       - name: Publish result to the ci branch
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           mkdir -p out
           tail -n 400 build.log > out/build-tail.log || true
@@ -105,7 +106,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release
-        if: success()
+        if: success() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
