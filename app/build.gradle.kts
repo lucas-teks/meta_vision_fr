@@ -52,6 +52,8 @@ android {
     }
   }
 
+  sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/wakeAssets"))
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -71,6 +73,9 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.mwdat.core)
   implementation(libs.mwdat.camera)
+  implementation("com.meta.wearable:mwdat-inputs:1.0.1")
+  implementation("net.java.dev.jna:jna:5.18.1@aar")
+  implementation("com.alphacephei:vosk-android:0.3.75@aar")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20240303")
 }
