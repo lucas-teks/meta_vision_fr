@@ -1,0 +1,127 @@
+package com.keonyrus.tupovision
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import java.io.File
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+
+/** One offline recognizer at a time. The microphone is always released before control changes hands. */
+class OfflineCommands(private val context: Context) {
+  private val lock = Mutex()
+  private var model: Model? = null
+
+  suspend fun unload() = withContext(Dispatchers.IO) {
+    lock.withLock {
+      model?.close()
+      model = null
+    }
+  }
+
+  private suspend fun unpack(): File {
+    val name = "vosk-model-small-en-us-0.15"
+    val target = File(context.noBackupFilesDir, name)
+    if (File(target, "am/final.mdl").isFile) return target
+    val temp = File(context.noBackupFilesDir, "$name.partial")
+    temp.deleteRecursively()
+    check(temp.mkdirs())
+    ZipInputStream(context.assets.open("wake-model.zip").buffered()).use { stream ->
+      while (true) {
+        currentCoroutineContext().ensureActive()
+        val entry = stream.nextEntry ?: break
+        if (entry.isDirectory) continue
+        require(entry.name.startsWith("$name/"))
+        val file = File(temp, entry.name.removePrefix("$name/"))
+        require(file.canonicalPath.startsWith(temp.canonicalPath + File.separator))
+        file.parentFile?.mkdirs()
+        file.outputStream().buffered().use { stream.copyTo(it) }
+      }
+    }
+    check(File(temp, "am/final.mdl").isFile && File(temp, "conf/model.conf").isFile)
+    check(temp.renameTo(target))
+    return target
+  }
+
+  /** Only the complete command result leaves this loop. No raw audio or other speech is retained. */
+  @SuppressLint("MissingPermission")
+  suspend fun waitFor(
+      video: Boolean,
+      stopOnly: Boolean,
+      headset: AudioDeviceInfo?,
+      ready: (Boolean) -> Unit,
+  ) = withContext(Dispatchers.IO) {
+    lock.withLock {
+      val acoustic = model ?: Model(unpack().absolutePath).also { model = it }
+      currentCoroutineContext().ensureActive()
+      val grammar = JSONArray(listOf("start with video", "start conversation", "start the conversation",
+          "vision start with video", "vision start conversation", "stop the conversation",
+          "stop conversation", "end conversation", "end the conversation", "stop video",
+          "please stop the conversation", "do not start with video", "don't start with video",
+          "how do i start with video", "[unk]")).toString()
+      val recognizer = Recognizer(acoustic, 16000f, grammar)
+      try {
+        val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        check(min > 0)
+        val source = if (headset != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val mic = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 16384))
+        try {
+          currentCoroutineContext().ensureActive()
+          check(mic.state == AudioRecord.STATE_INITIALIZED)
+          if (headset != null) mic.setPreferredDevice(headset)
+          mic.startRecording()
+          check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+          val samples = ShortArray(1600)
+          var previousRoute: Int? = null
+          var announced = false
+          var emptyReads = 0
+          while (currentCoroutineContext().isActive) {
+            val count = mic.read(samples, 0, samples.size, AudioRecord.READ_NON_BLOCKING)
+            check(count >= 0) { "Microphone disconnected" }
+            if (count == 0) {
+              check(++emptyReads < 200) { "Microphone busy" }
+              delay(20)
+              continue
+            }
+            emptyReads = 0
+            val route = mic.routedDevice
+            if (!announced || previousRoute != route?.id) {
+              announced = true
+              previousRoute = route?.id
+              val bluetooth = route?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                  route?.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+              withContext(Dispatchers.Main.immediate) { ready(bluetooth) }
+            }
+            if (!recognizer.acceptWaveForm(samples, count)) continue
+            val heard = JSONObject(recognizer.result).optString("text")
+            val matched = if (stopOnly) RemoteControl.command(heard) == RemoteControl.Command.STOP
+                else RemoteControl.starts(heard, video)
+            if (matched) break
+          }
+          currentCoroutineContext().ensureActive()
+        } finally {
+          runCatching { mic.stop() }
+          mic.release()
+        }
+      } finally {
+        recognizer.close()
+      }
+    }
+  }
+}
