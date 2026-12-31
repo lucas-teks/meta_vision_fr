@@ -191,7 +191,7 @@ object MediaWatch {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
           if (token == generation && watched[controller.sessionToken]?.second === this) evaluate()
         }
-        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo?) {
+        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) {
           if (token == generation) evaluate()
         }
       }
