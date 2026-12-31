@@ -33,6 +33,8 @@ import org.json.JSONObject
  * Callbacks arrive on background threads.
  */
 class GeminiLive(
+    private val network: GeminiNetwork,
+    private val selectedModel: String,
     private val apiKey: String,
     private val instructions: String,
     private val resumeHandle: String?,
@@ -103,7 +105,7 @@ class GeminiLive(
 
   fun start() {
     val request = Request.Builder().url(URL).header("x-goog-api-key", apiKey).build()
-    socket = client.newWebSocket(request, listener)
+    socket = network.route(client).newWebSocket(request, listener)
     threads += thread("gemini-mic") { micLoop() }
     threads += thread("gemini-voice") { voiceLoop() }
     threads += thread("gemini-video") { videoLoop() }
@@ -167,7 +169,7 @@ class GeminiLive(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
           val http = response?.let { "HTTP ${it.code} " }.orEmpty()
-          reportClosed(http + (t.message ?: t.javaClass.simpleName))
+          reportClosed(if (t is java.net.UnknownHostException) GEMINI_DNS_HELP else http + (t.message ?: t.javaClass.simpleName))
         }
       }
 
@@ -186,7 +188,7 @@ class GeminiLive(
   private fun setupMessage(): String {
     val setup =
         JSONObject()
-            .put("model", "models/$MODEL")
+            .put("model", "models/$selectedModel")
             .put(
                 "generationConfig",
                 JSONObject().put("responseModalities", JSONArray().put("AUDIO")),
