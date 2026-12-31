@@ -25,8 +25,11 @@ android {
     // Meta Wearables Device Access Toolkit. With Developer Mode switched on in the Meta AI app the
     // SDK skips attestation, so both values stay "0". A published build needs the real values from
     // the Wearables Developer Center.
-    manifestPlaceholders["mwdat_application_id"] = "0"
-    manifestPlaceholders["mwdat_client_token"] = "0"
+    val metaId = providers.gradleProperty("mwdatApplicationId").orNull
+    val metaToken = providers.gradleProperty("mwdatClientToken").orNull
+    require(metaId.isNullOrBlank() == metaToken.isNullOrBlank()) { "Supply both Meta client properties" }
+    manifestPlaceholders["mwdat_application_id"] = metaId?.takeIf { it.isNotBlank() } ?: "0"
+    manifestPlaceholders["mwdat_client_token"] = metaToken?.takeIf { it.isNotBlank() } ?: "0"
   }
 
   signingConfigs {
