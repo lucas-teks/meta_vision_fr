@@ -72,6 +72,33 @@ class ConversationTest {
     assertEquals("data:image/jpeg;base64,AQID", parts.getJSONObject(1).getString("image_url"))
   }
 
+  @Test fun chatGptIncludesPreviousQuestionAndAnswerInOrder() {
+    val body = Responses.buildBody("test", "instructions", listOf(Turn("My name is Sam", "Hello Sam")),
+        "What is my name?", null, null)
+    val input = body.getJSONArray("input")
+    assertEquals(3, input.length())
+    assertEquals("My name is Sam", input.getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text"))
+    assertEquals("Hello Sam", input.getJSONObject(1).getJSONArray("content").getJSONObject(0).getString("text"))
+    assertEquals("What is my name?", input.getJSONObject(2).getJSONArray("content").getJSONObject(0).getString("text"))
+  }
+
+  @Test fun geminiIncludesPreviousQuestionAndAnswerInOrder() = runBlocking {
+    var sent = ""
+    val http = OkHttpClient.Builder().addInterceptor {
+      sent = Buffer().apply { it.request().body!!.writeTo(this) }.readUtf8()
+      synthetic(it.request(), """{"candidates":[{"content":{"parts":[{"text":"Sam"}]}}]}""")
+    }.build()
+    assertEquals("Sam", GeminiClient(http).generate("key", "gemini-test", "instructions",
+        listOf(Turn("My name is Sam", "Hello Sam")), "What is my name?", null))
+    val contents = JSONObject(sent).getJSONArray("contents")
+    assertEquals(3, contents.length())
+    assertEquals("user", contents.getJSONObject(0).getString("role"))
+    assertEquals("My name is Sam", contents.getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
+    assertEquals("model", contents.getJSONObject(1).getString("role"))
+    assertEquals("Hello Sam", contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
+    assertEquals("What is my name?", contents.getJSONObject(2).getJSONArray("parts").getJSONObject(0).getString("text"))
+  }
+
   @Test fun videoAndLiveSharingAreOffByDefault() {
     assertFalse(UiState().streaming)
     assertFalse(UiState(liveMode = true, streaming = true).geminiLive)
