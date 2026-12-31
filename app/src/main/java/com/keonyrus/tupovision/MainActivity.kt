@@ -244,6 +244,7 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
     Text(if (state.standby && !state.running) "Standby" else state.phase.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
     Text(state.cameraStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.running) Text(state.audioStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (state.running && state.speechHint.isNotEmpty()) Text(state.speechHint, style = MaterialTheme.typography.bodySmall)
     if (state.requestStatus.isNotBlank()) Text(state.requestStatus, style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.primary)
     if (!state.running && state.streaming) {
@@ -276,7 +277,7 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
       val phrase = if (state.streaming) "start with video" else "start conversation"
       if (!state.running) {
         val voice = if (state.voiceControl) "Say “$phrase”" else ""
-        val touch = if (state.touchControl) "double-tap the temple when ready" else ""
+        val touch = if (state.touchControl && state.touchStatus == "Double-tap ready") "double-tap the temple when ready" else ""
         val options = listOf(voice, touch).filter { it.isNotEmpty() }.joinToString(" or ")
         if (options.isNotEmpty()) Text(options.replaceFirstChar { it.uppercase() } + ".",
             style = MaterialTheme.typography.bodySmall)
@@ -422,6 +423,9 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
     if (state.geminiLive) Text("Gemini Live controls voice speed and listens directly. Android wake words apply in standard mode.",
         style = MaterialTheme.typography.bodySmall)
     if (!state.geminiLive) {
+      Toggle("On-device English questions", state.localQuestions, !state.locked, Engine::setLocalQuestions)
+      Text("Uses the same recorder as voice start. Turn off to use Android speech recognition. Questions still go to the selected assistant.",
+          style = MaterialTheme.typography.bodySmall)
       Text("Speech speed: ${"%.2f".format(state.speechRate)}×", style = MaterialTheme.typography.bodyMedium)
       Slider(value = state.speechRate, onValueChange = Engine::setSpeechRate, valueRange = 0.5f..1.3f)
       OutlinedTextField(value = state.language, onValueChange = Engine::setLanguage, singleLine = true,
@@ -452,11 +456,16 @@ private fun Preferences(state: UiState, copyLog: () -> Unit, notificationAccess:
         style = MaterialTheme.typography.bodySmall)
     Toggle("Voice start", state.voiceControl, !state.locked, Engine::setVoiceControl)
     if (state.voiceControl) {
+      if (state.glassesMic) {
+        Toggle("Phone mic in standby", state.phoneStandby, !state.locked, Engine::setPhoneStandby)
+        Text("Try this if Spotify stays silent. It keeps Bluetooth free for music until a conversation starts. Questions still use the glasses.",
+            style = MaterialTheme.typography.bodySmall)
+      }
       Text("Use “start with video” in video mode or “start conversation” in photo mode. Say “stop the conversation” to finish. Start phrases are recognized on this phone in English.",
           style = MaterialTheme.typography.bodySmall)
     }
     Toggle("Glasses double-tap", state.touchControl, !state.locked, Engine::setTouchControl)
-    if (state.touchControl) Text("Double-tap the touch panel when Home shows “Double-tap ready”. Availability depends on Meta’s experimental touch support.",
+    if (state.touchControl) Text("Double-tap the touch panel when Home shows “Double-tap ready”. Direct input requires Meta approval. If unavailable, Android may forward a Next Track key instead. Other Next buttons may trigger the same action with glasses connected.",
         style = MaterialTheme.typography.bodySmall)
     Toggle("Spotify shortcut", state.musicControl, !state.locked, Engine::setMusicControl)
     if (state.musicControl) {
