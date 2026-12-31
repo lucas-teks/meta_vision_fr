@@ -213,10 +213,15 @@ object AudioRouter {
     if (!onHeadset) return null
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     return runCatching {
-          audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+          val output = audio.communicationDevice?.takeIf { it.id == headsetId }
+              ?: return@runCatching null
+          val devices = audio.getDevices(AudioManager.GET_DEVICES_INPUTS).filter {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                 it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
           }
+          devices.firstOrNull { output.address.isNotBlank() && it.address == output.address }
+              ?: devices.firstOrNull { it.productName.toString() == output.productName.toString() }
+              ?: devices.singleOrNull()
         }
         .getOrNull()
   }
@@ -233,10 +238,8 @@ object AudioRouter {
                     it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
               }.let { devices ->
                 // Prefer the glasses over an unrelated headset or car audio device.
-                devices.firstOrNull { d ->
-                  val name = d.productName.toString().lowercase(Locale.ROOT)
-                  "ray-ban" in name || "ray ban" in name || "rayban" in name || "meta" in name
-                } ?: devices.singleOrNull()
+                devices.firstOrNull { RemoteControl.glassesName(it.productName.toString()) }
+                    ?: devices.singleOrNull()
               }
             }
             .getOrNull() ?: return false
