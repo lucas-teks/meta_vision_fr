@@ -63,8 +63,9 @@ class OfflineCommands(private val context: Context) {
       video: Boolean,
       stopOnly: Boolean,
       headset: AudioDeviceInfo?,
+      partial: ((String) -> Unit)? = null,
       ready: (Boolean?) -> Unit,
-  ) = withContext(Dispatchers.IO) {
+  ): String = withContext(Dispatchers.IO) {
     lock.withLock {
       val acoustic = model ?: Model(unpack().absolutePath).also { model = it }
       currentCoroutineContext().ensureActive()
@@ -73,7 +74,12 @@ class OfflineCommands(private val context: Context) {
           "stop conversation", "end conversation", "end the conversation", "stop video",
           "please stop the conversation", "do not start with video", "don't start with video",
           "how do i start with video", "[unk]")).toString()
-      val recognizer = Recognizer(acoustic, 16000f, grammar)
+      // Questions use the full vocabulary, never the command-only grammar.
+      val recognizer = if (partial == null) Recognizer(acoustic, 16000f, grammar)
+          else Recognizer(acoustic, 16000f)
+      val turn = SpeechTurn()
+      var answer = ""
+      var checkedAt = 0L
       try {
         val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(min > 0)
@@ -117,13 +123,31 @@ class OfflineCommands(private val context: Context) {
               }
             }
             if (silenced) continue
-            if (!recognizer.acceptWaveForm(samples, count)) continue
+            val complete = recognizer.acceptWaveForm(samples, count)
+            if (partial != null) {
+              val now = android.os.SystemClock.elapsedRealtime()
+              if (!complete && now - checkedAt < 180L) continue
+              checkedAt = now
+              if (!complete) {
+                val draft = JSONObject(recognizer.partialResult).optString("partial")
+                if (turn.update(draft, now)) withContext(Dispatchers.Main.immediate) { partial(draft) }
+                if (!turn.due(now)) continue
+              }
+              val result = if (complete) recognizer.result else recognizer.finalResult
+              answer = turn.result(JSONObject(result).optString("text"))
+              if (answer.isNotEmpty()) break
+              if (!complete) recognizer.reset()
+              if (turn.update("", now)) withContext(Dispatchers.Main.immediate) { partial("") }
+              continue
+            }
+            if (!complete) continue
             val heard = JSONObject(recognizer.result).optString("text")
             val matched = if (stopOnly) RemoteControl.command(heard) == RemoteControl.Command.STOP
                 else RemoteControl.starts(heard, video)
             if (matched) break
           }
           currentCoroutineContext().ensureActive()
+          answer
         } finally {
           runCatching { mic.stop() }
           mic.release()
