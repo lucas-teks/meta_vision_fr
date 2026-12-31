@@ -47,6 +47,15 @@ class VideoFeed {
     error("No fresh video frame. Check the glasses connection.")
   }
 
+  suspend fun snapshot(selector: DeviceSelector, status: (String) -> Unit): ByteArray =
+      snapshotOnce { deliver ->
+        this@VideoFeed.run(selector, status, onPaused = { error("Camera paused on the glasses") },
+            controls = {}, ready = {
+              delay(350) // Let exposure settle after the first valid frame.
+              deliver(frameForQuestion())
+            })
+      }
+
   suspend fun takePhoto(): ByteArray {
     val video = stream ?: error("Video is not ready")
     val picture = withTimeoutOrNull(15_000L) {
@@ -134,13 +143,15 @@ class VideoFeed {
         } finally {
           stream = null
           frames.reset()
-          runCatching { camera.stop() }
-          runCatching { session.removeCamera() }
+          withContext(NonCancellable) {
+            runCatching { withTimeoutOrNull(1000L) { camera.stop() } }
+            runCatching { withTimeoutOrNull(1000L) { session.removeCamera() } }
+          }
         }
       }
     } finally {
       withContext(NonCancellable) {
-        runCatching { session.stop() }
+        runCatching { withTimeoutOrNull(1000L) { session.stop() } }
         withTimeoutOrNull(3000L) { session.state.first { it == DeviceSessionState.STOPPED } }
       }
     }
