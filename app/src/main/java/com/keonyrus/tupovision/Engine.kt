@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
@@ -90,12 +91,20 @@ data class UiState(
     val geminiKeySet: Boolean = false,
     /** A gesture on the glasses starts and stops the conversation. Not kept across restarts. */
     val standby: Boolean = false,
-    val standbyAudio: String = "",
+    val arming: Boolean = false,
+    val voiceControl: Boolean = true,
+    val touchControl: Boolean = true,
+    val musicControl: Boolean = false,
+    val voiceStatus: String = "",
+    val touchStatus: String = "",
+    val musicStatus: String = "",
+    val notificationsAllowed: Boolean = true,
     /** Whether the user has granted the access needed to watch other apps' media sessions. */
     val mediaAccess: Boolean = false,
     val triggerPackage: String = MediaWatch.DEFAULT_TRIGGER,
     val log: List<String> = emptyList(),
 ) {
+  val locked: Boolean get() = arming || standby || running
   val geminiLive: Boolean get() = liveMode && streaming && shareLive
 }
 
@@ -127,8 +136,14 @@ object Engine {
   private var wearablesReady = false
   private val selector: DeviceSelector by lazy { AutoDeviceSelector() }
   private var startJob: Job? = null
-  private var closingTurn: Job? = null
-  private var closingStart: Job? = null
+  private var cleanup: Job? = null
+  private var armJob: Job? = null
+  private var idleJob: Job? = null
+  private var photoTouch: Job? = null
+  private var stopListener: Job? = null
+  private val gate = RemoteControl.Gate()
+  private val offline by lazy { OfflineCommands(app) }
+  var visible = false
   private var feed: VideoFeed? = null
   private val gemini = GeminiClient()
   private var live: GeminiLive? = null
@@ -166,6 +181,9 @@ object Engine {
           fullResolution = prefs.getBoolean("full_resolution", false),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
           liveMode = prefs.getBoolean("live_mode", false),
+          voiceControl = prefs.getBoolean("voice_control", true),
+          touchControl = prefs.getBoolean("touch_control", true),
+          musicControl = prefs.getBoolean("music_control", false),
           triggerPackage =
               prefs.getString("trigger_package", null) ?: MediaWatch.DEFAULT_TRIGGER,
       )
@@ -187,9 +205,16 @@ object Engine {
           metaInstalled = metaInstalled,
           permissionsGranted = granted,
           mediaAccess = MediaWatch.hasAccess(app),
+          notificationsAllowed = KeepAliveService.notificationsAllowed(app),
       )
     }
     if (granted) ensureWearables()
+    if (_state.value.standby && (!granted || !_state.value.notificationsAllowed)) {
+      disarm()
+      stop()
+    } else if (musicEnabled() && MediaWatch.isOn != _state.value.mediaAccess) {
+      setupMusic()
+    }
   }
 
   /** The SDK may only be touched after Bluetooth permission is granted. */
@@ -207,6 +232,7 @@ object Engine {
               registered = value == RegistrationState.REGISTERED,
           )
         }
+        if (value != RegistrationState.REGISTERED) deviceLost()
       }
     }
     scope.launch {
@@ -215,6 +241,7 @@ object Engine {
     scope.launch {
       selector.activeDeviceFlow().collect { device ->
         update { it.copy(hasActiveDevice = device != null) }
+        if (device == null) deviceLost()
       }
     }
   }
@@ -342,14 +369,13 @@ object Engine {
   }
 
   fun setStreaming(value: Boolean) {
-    if (_state.value.running) return
-    if (value && _state.value.standby) setStandby(false)
+    if (_state.value.locked) return
     update { it.copy(streaming = value, shareLive = false, frame = null) }
     prefs().edit().putBoolean("continuous_video", value).putBoolean("gemini_live_video", false).apply()
   }
 
   fun setShareLive(value: Boolean) {
-    if (_state.value.running || !_state.value.streaming || !_state.value.liveMode) return
+    if (_state.value.locked || !_state.value.streaming || !_state.value.liveMode) return
     update { it.copy(shareLive = value) }
     prefs().edit().putBoolean("gemini_live_video", value).apply()
   }
@@ -382,7 +408,7 @@ object Engine {
   }
 
   fun setLiveMode(value: Boolean) {
-    if (_state.value.running || _state.value.liveMode == value) return
+    if (_state.value.locked || _state.value.liveMode == value) return
     update { it.copy(liveMode = value, shareLive = false, question = "", answer = "", frame = null, error = null) }
     prefs().edit().putBoolean("live_mode", value).putBoolean("gemini_live_video", false).apply()
   }
@@ -410,58 +436,223 @@ object Engine {
     prefs().edit().putString("trigger_package", value).apply()
   }
 
-  /**
-   * Must be switched on from the screen: the background service has to start while the app is
-   * visible to be allowed to use the microphone later, when a gesture starts the conversation.
-   */
-  fun setStandby(value: Boolean) {
-    if (value == _state.value.standby || (value && _state.value.streaming)) return
-    if (!value) {
-      MediaWatch.stop()
-      update { it.copy(standby = false, standbyAudio = "") }
-      if (!_state.value.running && serviceStarted) {
-        KeepAliveService.stop(app)
-        serviceStarted = false
-      }
-      log("Standby off")
-      return
-    }
-    if (!wearablesReady) {
-      fail("Grant the Bluetooth and microphone permissions first")
-      return
-    }
-    // Standby follows one audio device, so a car or other headphones cannot set it off.
-    val glasses = MediaWatch.bluetoothOutputs(app).firstOrNull()
-    if (glasses == null) {
-      fail("Put the glasses on first: standby follows the Bluetooth audio device in use now")
-      return
-    }
-    if (!MediaWatch.start(app, _state.value.triggerPackage.trim(), glasses)) {
-      fail("Standby needs notification access. Grant it with the button under the switch.")
-      return
-    }
-    try {
-      if (!serviceStarted) KeepAliveService.start(app)
-      serviceStarted = true
-    } catch (e: Exception) {
-      MediaWatch.stop()
-      fail("Could not start standby: ${e.message}")
-      return
-    }
-    update { it.copy(standby = true, standbyAudio = glasses) }
-    log("Standby on, watching ${_state.value.triggerPackage.trim()} while music goes to $glasses")
+  fun setVoiceControl(value: Boolean) {
+    if (_state.value.locked) return
+    update { it.copy(voiceControl = value) }
+    prefs().edit().putBoolean("voice_control", value).apply()
   }
 
-  /** Called when the standby gesture arrives from the glasses. */
-  fun toggleFromGesture() {
-    if (_state.value.running) {
-      log("Gesture: stopping")
-      MediaWatch.beep(starting = false)
-      stop()
-    } else {
-      log("Gesture: starting")
-      MediaWatch.beep(starting = true)
-      start(null)
+  fun setTouchControl(value: Boolean) {
+    if (_state.value.locked) return
+    update { it.copy(touchControl = value) }
+    prefs().edit().putBoolean("touch_control", value).apply()
+  }
+
+  fun setMusicControl(value: Boolean) {
+    if (_state.value.locked) return
+    update { it.copy(musicControl = value) }
+    prefs().edit().putBoolean("music_control", value).apply()
+  }
+
+  // A successor always joins the complete cleanup chain, even when Start and Stop are pressed
+  // quickly. Never join a child from its own coroutine.
+  private fun retire(vararg jobs: Job?) {
+    val previous = cleanup
+    val old = jobs.filterNotNull()
+    old.forEach { it.cancel() }
+    cleanup = scope.launch {
+      previous?.join()
+      old.forEach { it.join() }
+    }
+  }
+
+  private fun canStartRemote(): Boolean {
+    val state = _state.value
+    return RemoteControl.mayStart(state.standby && serviceStarted && KeepAliveService.active,
+        state.running, state.hasActiveDevice && state.registered,
+        state.permissionsGranted && (if (state.liveMode) state.geminiKeySet else state.signedIn))
+  }
+
+  fun musicEnabled() = _state.value.let { it.standby && it.musicControl && it.hasActiveDevice }
+
+  fun musicStatus(value: String) {
+    if (musicEnabled()) update { it.copy(musicStatus = value) }
+  }
+
+  private fun setupMusic() {
+    if (!musicEnabled()) return
+    if (!_state.value.mediaAccess || !MediaWatch.start(app, _state.value.triggerPackage)) {
+      MediaWatch.stop()
+      musicStatus("Music shortcut needs notification access in Settings.")
+    }
+  }
+
+  /** Only a visible activity can arm the foreground service and obtain the camera grant. */
+  fun arm(request: suspend (Permission) -> PermissionStatus) {
+    val state = _state.value
+    if (state.locked || !visible) return
+    if (!wearablesReady || !state.hasActiveDevice || !state.registered || !state.permissionsGranted)
+      return fail("Connect your glasses and allow microphone and Bluetooth access first.")
+    if (!state.voiceControl && !state.touchControl && !(state.musicControl && state.mediaAccess))
+      return fail("Choose a hands-free control in Settings first.")
+    if (!KeepAliveService.notificationsAllowed(app))
+      return fail("Allow Meta Vision notifications to see and stop hands-free sessions.")
+    update { it.copy(arming = true, error = null) }
+    armJob = scope.launch(start = CoroutineStart.LAZY) {
+      try {
+        val status = Wearables.checkPermissionStatus(Permission.CAMERA).getOrNull()
+        if (status != PermissionStatus.Granted && request(Permission.CAMERA) != PermissionStatus.Granted)
+          error("Allow camera access in Meta AI for hands-free use.")
+        withTimeoutOrNull(4000L) { while (!visible) delay(50) }
+        if (!visible || !_state.value.hasActiveDevice || !_state.value.registered)
+          error("Return to Meta Vision with the glasses connected and try again.")
+        KeepAliveService.start(app)
+        serviceStarted = true
+        update { it.copy(standby = true, arming = false) }
+        KeepAliveService.refresh()
+        setupMusic()
+        waitForStart()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        fail(e.message ?: "Could not enable hands-free standby.")
+        disarm()
+      } finally {
+        update { it.copy(arming = false) }
+      }
+    }
+    armJob?.start()
+  }
+
+  fun disarm() {
+    armJob?.cancel()
+    armJob = null
+    MediaWatch.stop()
+    update { it.copy(arming = false, standby = false, voiceStatus = "", musicStatus = "",
+        touchStatus = if (it.running) it.touchStatus else "") }
+    retire(idleJob, stopListener)
+    idleJob = null
+    stopListener = null
+    scope.launch { offline.unload() }
+    if (!_state.value.running && serviceStarted) {
+      serviceStarted = false
+      KeepAliveService.stop(app)
+    } else KeepAliveService.refresh()
+  }
+
+  fun serviceLost() {
+    if (!serviceStarted) return
+    serviceStarted = false
+    disarm()
+    stop()
+    fail("The background service stopped. Open Meta Vision and enable standby again.")
+  }
+
+  private fun deviceLost() {
+    if (!_state.value.standby && !_state.value.arming) return
+    disarm()
+    stop()
+    fail("Glasses disconnected. Reconnect and enable standby again.")
+  }
+
+  private fun waitForStart() {
+    if (!_state.value.standby || _state.value.running) return
+    val old = cleanup
+    update { it.copy(voiceStatus = if (it.voiceControl) "Preparing voice control…" else "",
+        touchStatus = if (it.touchControl) "Checking double-tap…" else "") }
+    idleJob = scope.launch(start = CoroutineStart.LAZY) {
+      old?.join()
+      withTimeoutOrNull(5000L) { while (!KeepAliveService.active) delay(50) }
+      if (!canStartRemote()) {
+        fail("Standby unavailable. Check the connection, sign-in and notification permissions.")
+        disarm()
+        return@launch
+      }
+      val settings = _state.value
+      if (settings.touchControl) launch {
+        TouchInput.standalone(selector, { value -> update { it.copy(touchStatus = value) } }) {
+          acceptGesture(false, "Double-tap")
+        }
+      }
+      if (settings.voiceControl) launch { listenForStart(settings) }
+    }
+    idleJob?.start()
+  }
+
+  private suspend fun listenForStart(settings: UiState) {
+    repeat(3) { attempt ->
+      try {
+        val routed = settings.glassesMic && AudioRouter.enable(app)
+        val device = if (routed) AudioRouter.inputDevice(app) else null
+        offline.waitFor(settings.streaming, false, device) { bluetooth ->
+          update { it.copy(voiceStatus = if (bluetooth) "Voice ready · Bluetooth microphone"
+              else "Voice ready · phone microphone") }
+        }
+        if (canStartRemote()) {
+          MediaWatch.beep(true)
+          start(null)
+        }
+        return
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: LinkageError) {
+        log("Speech library unavailable: ${e.javaClass.simpleName}")
+        update { it.copy(voiceStatus = "Voice control unavailable on this phone.") }
+        return
+      } catch (e: Exception) {
+        log("Standby microphone: ${e.message}")
+        update { it.copy(voiceStatus = if (attempt < 2) "Reconnecting microphone…"
+            else "Voice unavailable. Check the microphone and re-enable standby.") }
+      } finally {
+        AudioRouter.disable(app)
+      }
+      delay(1200L)
+    }
+  }
+
+  /** Use the mode selected when the user armed standby. Stop may also come from a manual video. */
+  fun acceptGesture(wasRunning: Boolean, source: String): Boolean {
+    val state = _state.value
+    if (state.running != wasRunning || !gate.ready(SystemClock.elapsedRealtime())) return false
+    if (!wasRunning && !canStartRemote()) return false
+    if (source == "Music" && !musicEnabled()) return false
+    if (source == "Double-tap" && !state.touchControl) return false
+    log("$source · " + if (wasRunning) "stop" else "start")
+    MediaWatch.beep(!wasRunning)
+    if (wasRunning) stop() else start(null)
+    return true
+  }
+
+  private fun pausedOnGlasses() {
+    if (!_state.value.running) return
+    log("Glasses paused the camera. Ending the session.")
+    stop()
+  }
+
+  private fun watchPhotoTouch() {
+    val state = _state.value
+    if (!state.running || state.streaming || !state.touchControl || !state.standby) return
+    photoTouch = scope.launch {
+      TouchInput.standalone(selector, { value -> update { it.copy(touchStatus = value) } }) {
+        acceptGesture(true, "Double-tap")
+      }
+    }
+  }
+
+  private fun listenForStop() {
+    val settings = _state.value
+    if (!settings.standby || !settings.voiceControl || settings.geminiLive) return
+    stopListener = scope.launch {
+      try {
+        offline.waitFor(settings.streaming, true, AudioRouter.inputDevice(app)) {}
+        if (_state.value.running && _state.value.standby) stop()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: LinkageError) {
+        log("Offline stop unavailable")
+      } catch (e: Exception) {
+        log("Voice stop will resume when listening: ${e.message}")
+      }
     }
   }
 
@@ -492,15 +683,18 @@ object Engine {
       fail("Grant the Bluetooth and microphone permissions first")
       return
     }
-    if (_state.value.streaming && requestPermission == null) return
+    if (_state.value.arming || (requestPermission == null && !canStartRemote())) return
+    gate.changed(SystemClock.elapsedRealtime())
+    retire(idleJob)
+    idleJob = null
+    val old = cleanup
     update { it.copy(running = true, phase = Phase.CONNECTING, error = null, question = "", answer = "",
+        voiceStatus = "", touchStatus = if (it.touchControl && (it.streaming || it.standby)) "Checking double-tap…" else "",
         requestStatus = "", cameraStatus = if (it.streaming) "Connecting video" else "Camera off") }
-    startJob = scope.launch {
+    KeepAliveService.refresh()
+    startJob = scope.launch(start = CoroutineStart.LAZY) {
       try {
-        closingTurn?.join()
-        closingTurn = null
-        closingStart?.join()
-        closingStart = null
+        old?.join()
         begin(requestPermission)
       } catch (e: CancellationException) {
         throw e
@@ -509,6 +703,7 @@ object Engine {
         shutdown()
       }
     }
+    startJob?.start()
   }
 
   private suspend fun begin(requestPermission: (suspend (Permission) -> PermissionStatus)?) {
@@ -525,7 +720,10 @@ object Engine {
     }
     if (!_state.value.running) return
     if (!granted) {
-      if (requestPermission == null) MediaWatch.beep(starting = false)
+      if (requestPermission == null) {
+        MediaWatch.beep(starting = false)
+        disarm()
+      }
       fail(
           if (requestPermission == null) {
             "No standing camera access. Start once from the app and pick Always allow in Meta AI."
@@ -549,10 +747,17 @@ object Engine {
       source.run(selector, { stage ->
         log(stage)
         update { it.copy(cameraStatus = stage, sessionState = stage) }
+      }, ::pausedOnGlasses, { session ->
+        if (_state.value.touchControl) {
+          TouchInput.attach(session, { value -> update { it.copy(touchStatus = value) } }) {
+            acceptGesture(true, "Double-tap")
+          }
+        }
       }) {
         if (_state.value.geminiLive) startLive() else startVoice()
       }
     } else {
+      watchPhotoTouch()
       startVoice()
     }
   }
@@ -572,15 +777,13 @@ object Engine {
     liveAttempt = 0
     liveHandle = null
     feed = null
-    startJob?.let { job ->
-      if (closingStart?.isCompleted != false) closingStart = job
-      job.cancel()
-    }
+    gate.changed(SystemClock.elapsedRealtime())
+    retire(startJob, turnJob, listenJob, photoTouch, stopListener)
     startJob = null
-    listenJob?.cancel()
     listenJob = null
-    turnJob?.let { closingTurn = it; it.cancel() }
     turnJob = null
+    photoTouch = null
+    stopListener = null
     stt?.destroy()
     stt = null
     tts?.stop()
@@ -600,9 +803,12 @@ object Engine {
           cameraStatus = "Camera off",
           audioStatus = "Microphone idle",
           requestStatus = "",
+          touchStatus = "",
           frame = null,
       )
     }
+    KeepAliveService.refresh()
+    waitForStart()
   }
 
   // ---- conversation: voice side ----
@@ -744,6 +950,8 @@ object Engine {
 
   /** Release the Bluetooth call route and start a fresh, official still-camera session. */
   private suspend fun captureRequestedPhoto(): ByteArray {
+    photoTouch?.cancelAndJoin()
+    photoTouch = null
     stt?.destroy()
     AudioRouter.disable(app)
     update { it.copy(audioStatus = "Audio paused for photo", sessionState = "Opening camera") }
@@ -760,6 +968,7 @@ object Engine {
       if (voiceActive && currentCoroutineContext().isActive) {
         update { it.copy(cameraStatus = "Camera off", sessionState = "Camera closed", audioStatus = "Reconnecting audio") }
         restoreAudio()
+        watchPhotoTouch()
       }
     }
   }
@@ -809,6 +1018,7 @@ object Engine {
     update { it.copy(frame = preview, cameraStatus = cameraIdle(), phase = Phase.THINKING) }
     if (jpeg != null) log(if (video && !photo) "Current video frame attached" else "Still photo attached")
 
+    listenForStop()
     val answer = StringBuilder()
     val chunker = SentenceChunker()
     var spoke = false
@@ -901,7 +1111,9 @@ object Engine {
           "Gemini is busy. Please try again later." else spokenError(limit))
       awaitSpeechEnd()
     }
-    listen()
+    stopListener?.cancelAndJoin()
+    stopListener = null
+    if (voiceActive) listen()
   }
 
   /** Spoken in the recognition language; the text-to-speech voice cannot read another one. */
@@ -1002,7 +1214,8 @@ object Engine {
 
     override fun onUserText(delta: String) = onMain {
       val heard = if (liveTurnDone) delta else _state.value.question + delta
-      if (Commands.parse(heard).action == Commands.Action.STOP) {
+      if (Commands.parse(heard).action == Commands.Action.STOP ||
+          Commands.parse(delta).action == Commands.Action.STOP) {
         stop()
         return@onMain
       }
