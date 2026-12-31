@@ -22,3 +22,38 @@ class SpeechTurn {
     return value
   }
 }
+
+/** Limit recovery to one pass through each recognizer, even if the mic fails repeatedly. */
+class SpeechRecovery {
+  enum class Next { LOCAL_ENGLISH, ANDROID_DEVICE, RECONNECT, END }
+  private var localAttempted = false
+  private var deviceAttempted = false
+  private var reconnected = false
+
+  fun begin(local: Boolean) {
+    localAttempted = local
+    deviceAttempted = false
+    reconnected = false
+  }
+
+  fun disconnected(english: Boolean, hasDeviceService: Boolean): Next {
+    if (english && !localAttempted) {
+      localAttempted = true
+      return Next.LOCAL_ENGLISH
+    }
+    if (hasDeviceService && !deviceAttempted) {
+      deviceAttempted = true
+      return Next.ANDROID_DEVICE
+    }
+    if (!reconnected) {
+      reconnected = true
+      return Next.RECONNECT
+    }
+    return Next.END
+  }
+
+  companion object {
+    fun subscriptionLimit(gemini: Boolean, message: String?): Boolean =
+        !gemini && message?.contains("Subscription Sharing usage limit", ignoreCase = true) == true
+  }
+}
