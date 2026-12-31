@@ -22,6 +22,8 @@ import com.meta.wearable.dat.core.types.RegistrationState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -71,6 +73,7 @@ data class UiState(
     val partial: String = "",
     val question: String = "",
     val answer: String = "",
+    val historyCount: Int = 0,
     val latencyMs: Long? = null,
     val frame: Bitmap? = null,
     val error: String? = null,
@@ -127,6 +130,7 @@ object Engine {
   private const val MAX_HISTORY = 10
   private const val MAX_LOG = 200
   private const val GEMINI_KEY = "gemini_api_key"
+  private const val HISTORY_KEY = "conversation_history"
 
   val REQUIRED_PERMISSIONS: Array<String> =
       arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.RECORD_AUDIO)
@@ -174,10 +178,48 @@ object Engine {
   private var errorStreak = 0
   private val history = ArrayDeque<Turn>()
 
+  // Only text is retained; images are never written to the conversation history.
+  private fun restoreHistory() {
+    history.clear()
+    val saved = SecureStore.get(app, HISTORY_KEY)
+    if (saved != null) {
+      runCatching {
+        val entries = JSONArray(saved)
+        for (i in maxOf(0, entries.length() - MAX_HISTORY) until entries.length()) {
+          val item = entries.getJSONObject(i)
+          history.addLast(Turn(item.getString("question"), item.getString("answer")))
+        }
+      }.onFailure { history.clear() }
+    }
+    update { it.copy(historyCount = history.size) }
+  }
+
+  private fun saveHistory() {
+    val entries = JSONArray()
+    history.forEach { entries.put(JSONObject().put("question", it.question).put("answer", it.answer)) }
+    runCatching { SecureStore.put(app, HISTORY_KEY, if (history.isEmpty()) null else entries.toString()) }
+        .onFailure { log("Could not save conversation history on this phone.") }
+    update { it.copy(historyCount = history.size) }
+  }
+
+  private fun clearHistoryInternal() {
+    history.clear()
+    saveHistory()
+    update { it.copy(question = "", answer = "", partial = "", frame = null) }
+  }
+
+  /** Clear only while stopped, so an in-flight request cannot restore a just-cleared turn. */
+  fun clearHistory() {
+    if (_state.value.locked) return
+    clearHistoryInternal()
+    log("Conversation history cleared")
+  }
+
   // ---- setup ----
 
   fun attach(application: Application) {
     app = application
+    restoreHistory()
     val prefs = prefs()
     update {
       it.copy(
@@ -320,7 +362,7 @@ object Engine {
 
   fun signOut() {
     if (_state.value.running) stop()
-    history.clear()
+    clearHistoryInternal()
     ChatGptAuth.signOut(app)
     update { it.copy(signedIn = false) }
     log("Signed out of ChatGPT. You can also revoke the app in ChatGPT settings.")
@@ -482,7 +524,7 @@ object Engine {
   fun setGeminiKey(value: String) {
     val key = value.trim()
     if (key.isEmpty()) return
-    history.clear()
+    clearHistoryInternal()
     SecureStore.put(app, GEMINI_KEY, key)
     catalogJob?.cancel()
     update { it.copy(geminiKeySet = true, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
@@ -493,7 +535,7 @@ object Engine {
 
   fun clearGeminiKey() {
     if (_state.value.running && _state.value.liveMode) stop()
-    history.clear()
+    clearHistoryInternal()
     SecureStore.put(app, GEMINI_KEY, null)
     catalogJob?.cancel()
     update { it.copy(geminiKeySet = false, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
@@ -883,7 +925,7 @@ object Engine {
     stt = null
     tts?.stop()
     AudioRouter.disable(app)
-    // Keep recent exchanges in memory across stop/start until the app process ends.
+    // Recent exchanges are retained on this device across stop/start.
     // In standby the service stays up, waiting for the next gesture.
     if (serviceStarted && !_state.value.standby) {
       KeepAliveService.stop(app)
@@ -1286,6 +1328,7 @@ object Engine {
       if (text.isNotEmpty()) {
         history.addLast(Turn(question, text))
         while (history.size > MAX_HISTORY) history.removeFirst()
+        saveHistory()
       }
       awaitSpeechEnd()
     } catch (e: CancellationException) {
