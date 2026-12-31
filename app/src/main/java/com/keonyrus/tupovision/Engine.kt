@@ -92,6 +92,7 @@ data class UiState(
     val streaming: Boolean = false,
     val shareLive: Boolean = false,
     val requestStatus: String = "",
+    val quickSnapshot: Boolean = false,
     val fullResolution: Boolean = false,
     /** True for the Gemini provider. Live audio/video also requires both opt-in switches. */
     val liveMode: Boolean = false,
@@ -233,6 +234,7 @@ object Engine {
           language = prefs.getString("language", "en-IN") ?: "en-IN",
           streaming = prefs.getBoolean("continuous_video", false),
           shareLive = prefs.getBoolean("gemini_live_video", false),
+          quickSnapshot = prefs.getBoolean("quick_snapshot", false),
           fullResolution = prefs.getBoolean("full_resolution", false),
           geminiKeySet = SecureStore.get(app, GEMINI_KEY) != null,
           liveMode = prefs.getBoolean("live_mode", false),
@@ -246,7 +248,7 @@ object Engine {
       )
     }
     refreshEnvironment()
-    if (_state.value.signedIn) refreshModels()
+    if (_state.value.signedIn && !_state.value.liveMode) refreshModels()
     if (_state.value.liveMode && _state.value.geminiKeySet) refreshGeminiModels()
   }
 
@@ -439,6 +441,12 @@ object Engine {
     prefs().edit().putBoolean("gemini_live_video", value).apply()
   }
 
+  fun setQuickSnapshot(value: Boolean) {
+    if (_state.value.locked || _state.value.streaming) return
+    update { it.copy(quickSnapshot = value) }
+    prefs().edit().putBoolean("quick_snapshot", value).apply()
+  }
+
   fun setFullResolution(value: Boolean) {
     update { it.copy(fullResolution = value) }
     prefs().edit().putBoolean("full_resolution", value).apply()
@@ -517,7 +525,7 @@ object Engine {
     if (_state.value.locked || _state.value.liveMode == value) return
     update { it.copy(liveMode = value, shareLive = false, question = "", answer = "", frame = null, error = null) }
     prefs().edit().putBoolean("live_mode", value).putBoolean("gemini_live_video", false).apply()
-    if (value) refreshGeminiModels()
+    if (value) refreshGeminiModels() else if (_state.value.signedIn) refreshModels()
   }
 
   /** The key stays on this phone, encrypted; it is only ever sent to Google. */
@@ -1177,25 +1185,43 @@ object Engine {
     listenJob = null
     update { it.copy(speechHint = "", partial = "", requestStatus = "Preparing question") }
     turnJob = scope.launch(start = CoroutineStart.LAZY) {
-      previous?.join()
-      runTurn(intent, heard)
+      try {
+        previous?.join()
+        runTurn(intent, heard)
+      } catch (e: Exception) {
+        if (!currentCoroutineContext().isActive || !voiceActive) throw e
+        stopListener?.cancelAndJoin()
+        stopListener = null
+        tts?.stop()
+        fail("Question interrupted. Please try again. (${e.javaClass.simpleName})")
+        listen()
+      }
     }
     turnJob?.start()
   }
 
   /** Release the Bluetooth call route and start a fresh, official still-camera session. */
   private suspend fun captureRequestedPhoto(): ByteArray {
-    photoTouch?.cancelAndJoin()
+    check(withTimeoutOrNull(5000L) { photoTouch?.cancelAndJoin(); true } == true) {
+      "Touch controls are still releasing the glasses. Please retry"
+    }
     photoTouch = null
     stt?.destroy()
-    AudioRouter.disable(app)
-    update { it.copy(audioStatus = "Audio paused for photo", sessionState = "Opening camera") }
     try {
+      AudioRouter.disable(app)
+      update { it.copy(audioStatus = "Audio paused for photo", sessionState = "Opening camera") }
       delay(750)
-      val image = StillCapture.take(selector, _state.value.fullResolution) { stage ->
+      val stageChanged: (String) -> Unit = { stage ->
         log(stage)
         update { it.copy(cameraStatus = stage, sessionState = stage) }
       }
+      if (_state.value.quickSnapshot) {
+        stageChanged("Opening brief video for one snapshot")
+        return VideoFeed().snapshot(selector, stageChanged)
+      }
+      val image = withTimeoutOrNull(23_000L) {
+        StillCapture.take(selector, _state.value.fullResolution, stageChanged)
+      } ?: error("Camera timed out. Try Quick snapshot in Camera settings")
       return withContext(Dispatchers.Default) {
         Frames.photoToJpeg(image) ?: error("The photo could not be decoded")
       }
@@ -1252,7 +1278,7 @@ object Engine {
     val preview = withContext(Dispatchers.Default) { jpeg?.let { Frames.preview(it) } }
     update { it.copy(frame = preview, cameraStatus = cameraIdle(), phase = Phase.THINKING) }
     log("Sending question to " + if (_state.value.liveMode) "Gemini" else "ChatGPT")
-    if (jpeg != null) log(if (video && !photo) "Current video frame attached" else "Still photo attached")
+    if (jpeg != null) log(if ((video && !photo) || (!video && _state.value.quickSnapshot)) "Current video frame attached" else "Still photo attached")
 
     listenForStop()
     val answer = StringBuilder()
@@ -1270,58 +1296,63 @@ object Engine {
     }
 
     try {
-      val settings = _state.value
-      if (settings.liveMode) {
-        val key = SecureStore.get(app, GEMINI_KEY) ?: error("Save a Gemini API key first")
-        update { it.copy(requestStatus = "Asking ${settings.geminiModel}…") }
-        val reply = gemini.generate(key, settings.geminiModel, instructions(jpeg != null), history.toList(), question, jpeg) { status ->
-          log(status)
-          update { it.copy(requestStatus = status) }
-        }
-        update { it.copy(requestStatus = "") }
-        answer.append(reply)
-        update { it.copy(answer = reply) }
-        chunker.push(reply).forEach { say(it) }
-      } else {
-        var forceRefresh = false
-        var effort: String? = "low"
-        var tries = 0
-        while (true) {
-          tries += 1
-          try {
-            val token = ChatGptAuth.accessToken(app, forceRefresh)
-            val body = withContext(Dispatchers.Default) {
-                Responses.buildBody(
-                    model = settings.model,
-                    instructions = instructions(jpeg != null),
-                    history = history.toList(),
-                    question = question,
-                    jpeg = jpeg,
-                    reasoningEffort = effort,
-                )
+      withTimeoutOrNull(75_000L) {
+        val settings = _state.value
+        if (settings.liveMode) {
+          val key = SecureStore.get(app, GEMINI_KEY) ?: error("Save a Gemini API key first")
+          update { it.copy(requestStatus = "Asking ${settings.geminiModel}…") }
+          val reply = gemini.generate(key, settings.geminiModel, instructions(jpeg != null), history.toList(), question, jpeg) { status ->
+            log(status)
+            update { it.copy(requestStatus = status) }
+          }
+          update { it.copy(requestStatus = "") }
+          answer.append(reply)
+          update { it.copy(answer = reply) }
+          chunker.push(reply).forEach { say(it) }
+        } else {
+          var forceRefresh = false
+          var effort: String? = "low"
+          var tries = 0
+          while (true) {
+            tries += 1
+            try {
+              val token = ChatGptAuth.accessToken(app, forceRefresh)
+              val body = withContext(Dispatchers.Default) {
+                  Responses.buildBody(
+                      model = settings.model,
+                      instructions = instructions(jpeg != null),
+                      history = history.toList(),
+                      question = question,
+                      jpeg = jpeg,
+                      reasoningEffort = effort,
+                  )
+              }
+              Responses.stream(token, body).collect { delta ->
+                answer.append(delta)
+                update { it.copy(answer = answer.toString()) }
+                chunker.push(delta).forEach { say(it) }
+              }
+              break
+            } catch (e: ApiException) {
+              val canRetry = tries < 3 && answer.isEmpty()
+              if (canRetry && e.status == 401) {
+                forceRefresh = true
+                continue
+              }
+              // Not every model takes a reasoning effort; ask again without it.
+              val aboutReasoning = (e.message ?: "").contains("reasoning", ignoreCase = true)
+              if (canRetry && e.status == 400 && effort != null && aboutReasoning) {
+                effort = null
+                continue
+              }
+              throw e
             }
-            Responses.stream(token, body).collect { delta ->
-              answer.append(delta)
-              update { it.copy(answer = answer.toString()) }
-              chunker.push(delta).forEach { say(it) }
-            }
-            break
-          } catch (e: ApiException) {
-            val canRetry = tries < 3 && answer.isEmpty()
-            if (canRetry && e.status == 401) {
-              forceRefresh = true
-              continue
-            }
-            // Not every model takes a reasoning effort; ask again without it.
-            val aboutReasoning = (e.message ?: "").contains("reasoning", ignoreCase = true)
-            if (canRetry && e.status == 400 && effort != null && aboutReasoning) {
-              effort = null
-              continue
-            }
-            throw e
           }
         }
-      }
+        true
+      } ?: error("Assistant timed out. Check your connection and try again.")
+      check(answer.isNotBlank()) { "The assistant returned an empty answer. Try again." }
+      log("Assistant response received")
       chunker.flush()?.let { say(it) }
 
       val text = answer.toString().trim()
