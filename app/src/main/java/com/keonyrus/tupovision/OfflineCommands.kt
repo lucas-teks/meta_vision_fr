@@ -63,7 +63,7 @@ class OfflineCommands(private val context: Context) {
       video: Boolean,
       stopOnly: Boolean,
       headset: AudioDeviceInfo?,
-      ready: (Boolean) -> Unit,
+      ready: (Boolean?) -> Unit,
   ) = withContext(Dispatchers.IO) {
     lock.withLock {
       val acoustic = model ?: Model(unpack().absolutePath).also { model = it }
@@ -89,7 +89,9 @@ class OfflineCommands(private val context: Context) {
           check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
           val samples = ShortArray(1600)
           var previousRoute: Int? = null
+          var silenced = false
           var announced = false
+          var untilRouteCheck = 0
           var emptyReads = 0
           while (currentCoroutineContext().isActive) {
             val count = mic.read(samples, 0, samples.size, AudioRecord.READ_NON_BLOCKING)
@@ -100,14 +102,21 @@ class OfflineCommands(private val context: Context) {
               continue
             }
             emptyReads = 0
-            val route = mic.routedDevice
-            if (!announced || previousRoute != route?.id) {
-              announced = true
-              previousRoute = route?.id
-              val bluetooth = route?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                  route?.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-              withContext(Dispatchers.Main.immediate) { ready(bluetooth) }
+            untilRouteCheck -= count
+            if (untilRouteCheck <= 0) {
+              untilRouteCheck = 8000
+              val route = mic.routedDevice
+              val muted = mic.activeRecordingConfiguration?.isClientSilenced == true
+              if (!announced || previousRoute != route?.id || muted != silenced) {
+                announced = true
+                previousRoute = route?.id
+                silenced = muted
+                val bluetooth = route?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    route?.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                withContext(Dispatchers.Main.immediate) { ready(if (muted) null else bluetooth) }
+              }
             }
+            if (silenced) continue
             if (!recognizer.acceptWaveForm(samples, count)) continue
             val heard = JSONObject(recognizer.result).optString("text")
             val matched = if (stopOnly) RemoteControl.command(heard) == RemoteControl.Command.STOP
