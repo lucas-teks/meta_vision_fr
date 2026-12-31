@@ -25,7 +25,24 @@ class KeepAliveService : Service() {
     private const val CHANNEL_ID = "conversation"
     private const val NOTIFICATION_ID = 1001
     private const val ACTION_END_SESSION = "com.keonyrus.tupovision.END_SESSION"
-    private const val ACTION_STOP = "com.keonyrus.tupovision.STOP"
+    private const val ACTION_DISABLE = "com.keonyrus.tupovision.DISABLE"
+    private var instance: KeepAliveService? = null
+    val active: Boolean get() = instance != null
+
+    fun notificationsAllowed(context: Context): Boolean {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      return manager.areNotificationsEnabled() &&
+          manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun refresh() {
+      val service = instance ?: return
+      if (!Engine.state.value.running && !Engine.state.value.standby) return
+      runCatching {
+        service.getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, service.buildNotification())
+      }
+    }
     private const val WAKELOCK_TAG = "TupoVision::Conversation"
     // Backstop for a leaked lock; the normal release is in releaseWakeLock().
     private const val WAKELOCK_TIMEOUT_MS = 3L * 60L * 60L * 1000L
@@ -35,14 +52,7 @@ class KeepAliveService : Service() {
     }
 
     fun stop(context: Context) {
-      // The service is already running here, so a plain start delivers the stop request to
-      // onStartCommand without a new foreground promise.
-      val intent = Intent(context, KeepAliveService::class.java).setAction(ACTION_STOP)
-      try {
-        context.startService(intent)
-      } catch (e: Exception) {
-        context.stopService(Intent(context, KeepAliveService::class.java))
-      }
+      context.stopService(Intent(context, KeepAliveService::class.java))
     }
   }
 
@@ -51,28 +61,37 @@ class KeepAliveService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    try {
-      startForeground(NOTIFICATION_ID, buildNotification(), serviceTypes())
-    } catch (e: Exception) {
-      Log.e(TAG, "Could not enter the foreground", e)
-      stopSelf()
+    when (intent?.action) {
+      ACTION_END_SESSION -> Engine.stop()
+      ACTION_DISABLE -> {
+        Engine.disarm()
+        Engine.stop()
+      }
+    }
+    if (!Engine.state.value.standby && !Engine.state.value.running) {
+      stopSelfResult(startId)
       return START_NOT_STICKY
     }
-    if (intent?.action == ACTION_END_SESSION) {
-      Engine.stop()
-      if (Engine.state.value.standby) return START_NOT_STICKY
-    }
-    if (intent?.action == ACTION_STOP || intent?.action == ACTION_END_SESSION) {
-      releaseWakeLock()
-      stopForeground(STOP_FOREGROUND_REMOVE)
-      stopSelf()
-      return START_NOT_STICKY
-    }
-    acquireWakeLock()
+    if (instance !== this) {
+      try {
+        startForeground(NOTIFICATION_ID, buildNotification(), serviceTypes())
+        instance = this
+        acquireWakeLock()
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not enter the foreground", e)
+        instance = null
+        Engine.serviceLost()
+        stopSelf()
+      }
+    } else refresh()
     return START_NOT_STICKY
   }
 
   override fun onDestroy() {
+    if (instance === this) {
+      instance = null
+      Engine.serviceLost()
+    }
     releaseWakeLock()
     super.onDestroy()
   }
@@ -106,16 +125,26 @@ class KeepAliveService : Service() {
         )
     val end = PendingIntent.getService(this, 1, Intent(this, KeepAliveService::class.java)
         .setAction(ACTION_END_SESSION), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val disable = PendingIntent.getService(this, 2, Intent(this, KeepAliveService::class.java)
+        .setAction(ACTION_DISABLE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val state = Engine.state.value
     val label = when {
       state.running && state.geminiLive -> "Sharing audio and video with Gemini Live"
       state.running && state.streaming -> "Glasses video stream active"
-      else -> "Voice conversation active or on standby"
+      state.running -> "Voice conversation active"
+      state.voiceControl && state.streaming -> "Camera off · Listening for “start with video”"
+      state.voiceControl -> "Camera off · Listening for “start conversation”"
+      else -> "Camera off · Waiting for glasses controls"
     }
     return Notification.Builder(this, CHANNEL_ID)
-        .setContentTitle("Meta Vision is running")
+        .setContentTitle(if (state.running) "Meta Vision" else "Meta Vision · Standby")
         .setContentText(label)
-        .addAction(Notification.Action.Builder(null, "Stop conversation", end).build())
+        .setOnlyAlertOnce(true)
+        .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        .apply {
+          if (state.running) addAction(Notification.Action.Builder(null, "Stop conversation", end).build())
+          if (state.standby) addAction(Notification.Action.Builder(null, "Turn off all", disable).build())
+        }
         .setSmallIcon(R.drawable.ic_stat)
         .setOngoing(true)
         .setContentIntent(open)
