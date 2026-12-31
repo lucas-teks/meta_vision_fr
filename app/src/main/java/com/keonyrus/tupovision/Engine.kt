@@ -124,7 +124,7 @@ object Engine {
   private const val TAG = "MetaVision"
   private const val PREFS = "settings"
   private const val META_AI_PACKAGE = "com.facebook.stella"
-  private const val MAX_HISTORY = 6
+  private const val MAX_HISTORY = 10
   private const val MAX_LOG = 200
   private const val GEMINI_KEY = "gemini_api_key"
 
@@ -320,6 +320,7 @@ object Engine {
 
   fun signOut() {
     if (_state.value.running) stop()
+    history.clear()
     ChatGptAuth.signOut(app)
     update { it.copy(signedIn = false) }
     log("Signed out of ChatGPT. You can also revoke the app in ChatGPT settings.")
@@ -481,6 +482,7 @@ object Engine {
   fun setGeminiKey(value: String) {
     val key = value.trim()
     if (key.isEmpty()) return
+    history.clear()
     SecureStore.put(app, GEMINI_KEY, key)
     catalogJob?.cancel()
     update { it.copy(geminiKeySet = true, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
@@ -491,6 +493,7 @@ object Engine {
 
   fun clearGeminiKey() {
     if (_state.value.running && _state.value.liveMode) stop()
+    history.clear()
     SecureStore.put(app, GEMINI_KEY, null)
     catalogJob?.cancel()
     update { it.copy(geminiKeySet = false, geminiModels = emptyList(), modelNotice = "", loadingGemini = false) }
@@ -880,7 +883,7 @@ object Engine {
     stt = null
     tts?.stop()
     AudioRouter.disable(app)
-    history.clear()
+    // Keep recent exchanges in memory across stop/start until the app process ends.
     // In standby the service stays up, waiting for the next gesture.
     if (serviceStarted && !_state.value.standby) {
       KeepAliveService.stop(app)
