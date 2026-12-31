@@ -209,6 +209,7 @@ private fun Screen(
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
           Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
+            if (error.contains(GEMINI_DNS_HELP)) InternetSettingsButton()
             TextButton(onClick = Engine::clearError) { Text("Dismiss") }
           }
         }
@@ -368,6 +369,60 @@ private fun Devices(state: UiState, grant: () -> Unit, install: () -> Unit, link
 }
 
 @Composable
+private fun InternetSettingsButton() {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  TextButton(onClick = {
+    runCatching { context.startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }
+        .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
+  }) { Text("Internet settings") }
+}
+
+@Composable
+private fun GeminiPicker(state: UiState) {
+  val live = state.geminiLive
+  val selected = if (live) state.geminiLiveModel else state.geminiModel
+  var expanded by remember(live, state.locked, state.geminiModels) { mutableStateOf(false) }
+  val options = remember(live, state.geminiModels) {
+    state.geminiModels.sortedByDescending { it.supports(live) }
+  }
+  val count = options.count { it.supports(live) }
+  Text(if (live) "Gemini Live model" else "Gemini model", style = MaterialTheme.typography.titleMedium)
+  Box(Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(),
+        enabled = !state.locked && options.isNotEmpty()) {
+      Text("$selected  ▾")
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+        modifier = Modifier.heightIn(max = 390.dp)) {
+      options.forEach { model ->
+        val usable = model.supports(live)
+        DropdownMenuItem(enabled = usable, text = {
+          Column {
+            Text((if (selected == model.id) "✓  " else "") + model.title)
+            Text(model.id, style = MaterialTheme.typography.bodySmall)
+            if (!usable) Text(when {
+              model.live -> "Requires Gemini Live"
+              model.standard -> "Requires standard Gemini"
+              else -> "Unsupported for spoken answers"
+            }, style = MaterialTheme.typography.labelSmall)
+          }
+        }, onClick = { Engine.setGeminiModel(model.id); expanded = false })
+      }
+    }
+  }
+  if (state.loadingGemini) LinearProgressIndicator(Modifier.fillMaxWidth())
+  if (state.modelNotice.isNotBlank()) Text(state.modelNotice, style = MaterialTheme.typography.bodySmall)
+  if (options.isNotEmpty()) Text("$count compatible with this mode. Google may still apply quota or access limits.",
+      style = MaterialTheme.typography.bodySmall)
+  if (state.locked) Text("Stop the conversation and turn off standby on Home to choose a model.",
+      style = MaterialTheme.typography.bodySmall)
+  if (state.modelNotice.contains(GEMINI_DNS_HELP)) InternetSettingsButton()
+  TextButton(onClick = Engine::refreshGeminiModels, enabled = !state.loadingGemini) {
+    Text("Refresh models")
+  }
+}
+
+@Composable
 private fun Provider(state: UiState, onSignIn: () -> Unit) {
   Panel("Assistant") {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -388,11 +443,7 @@ private fun Provider(state: UiState, onSignIn: () -> Unit) {
             visualTransformation = PasswordVisualTransformation())
         Button(onClick = { Engine.setGeminiKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save key") }
       }
-      if (!state.geminiLive) OutlinedTextField(value = state.geminiModel, onValueChange = Engine::setGeminiModel,
-          label = { Text("Gemini model") }, singleLine = true, enabled = !state.locked,
-          modifier = Modifier.fillMaxWidth())
-      Text(if (state.geminiLive) "Gemini Live uses your Google AI Studio key and live audio." else "If the default Gemini model stays busy, the final retry uses Flash-Lite.",
-          style = MaterialTheme.typography.bodySmall)
+      if (state.geminiKeySet) GeminiPicker(state)
     } else {
       Status(state.signedIn, if (state.signedIn) "ChatGPT plan connected" else "Connect your ChatGPT plan")
       if (!state.signedIn) {
