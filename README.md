@@ -30,9 +30,17 @@ Use this fork's [latest release](https://github.com/soumyadippal04/meta_vision/r
 
 All modes use Meta's camera permission and normal capture indicators. The app keeps images in memory and does not write photos or video to the gallery. The selected provider processes the data you share. Stream settings are remembered, with both off on first use. Changing providers or toggling continuous video resets Gemini Live.
 
+## Gemini model selection and connectivity
+
+Go to **Settings → Assistant → Gemini**. Save your Google AI Studio key, or press **Refresh models** to check an existing key. The app fetches the paginated Google model list using the key in a request header. It keeps compatible choices for standard and Live mode separately. If a saved selection is absent, the app prefers a listed Flash model while stopped. Review the model name before starting. Disabled entries are for other modes or outputs. Being listed does not guarantee available quota, image input, or billing eligibility.
+
+Stop the conversation and turn off standby before changing models. Toggle **Gemini Live** in camera settings to choose a Live model. The app does not send a picture to load the catalog. Switching networks or refreshing models never automatically resubmits an earlier failed question.
+
+If the phone cannot resolve Google's hostname, DNS lookup is retried twice using Android's current network. Use **Internet settings** to switch connections, then press **Refresh models** to test the connection. If the problem persists, check whether your VPN or Private DNS provider blocks generativelanguage.googleapis.com. The app does not override DNS policy or use hard-coded server addresses.
+
 ## Gemini availability
 
-Standard Gemini retries transient server errors up to twice with increasing delays and respects Retry-After. On repeated HTTP 503 from the default model the final attempt uses `gemini-3.5-flash-lite` on the same Google account. A custom model stays selected. The same image and request body are reused. Wrong keys and exhausted quotas do not trigger retries. Long server delays are reported instead of holding the mic indefinitely. Live sessions use separate bounded reconnects.
+Standard Gemini retries transient server errors up to twice with increasing delays and respects Retry-After. Retries keep the selected model. The same image and request body are reused. Wrong keys and exhausted quotas do not trigger retries. Long server delays are reported instead of holding the mic indefinitely. Live sessions use separate bounded reconnects.
 
 ## Hands-free controls
 
