@@ -12,7 +12,7 @@ Use this fork's [latest release](https://github.com/soumyadippal04/meta_vision/r
 - Pair your glasses with Meta AI. Enable Developer Mode in Meta AI and install Device Access Toolkit if offered, then link from Meta Vision.
 - Grant Nearby Devices, microphone, and Meta AI camera permission.
 - Choose ChatGPT and sign in, or choose Gemini and save your Google AI Studio key. Choose the camera mode under **Settings → Camera** while stopped.
-- Start the conversation. Wait for **Listening**, then speak normally. Final questions go directly to the assistant without a Send or Repeat prompt. Set the speech language to `en-IN` for Indian English. A configured wake word goes before commands and questions in standard modes.
+- Start the conversation. Wait for **Listening**, then speak normally. Final questions go directly to the assistant without a Send or Repeat prompt. Set the speech language to `en-IN` for Indian English. A configured wake word goes before questions and photo requests in standard modes. You can always say “stop the conversation” without it.
 
 ## Voice commands
 
@@ -24,7 +24,7 @@ Use this fork's [latest release](https://github.com/soumyadippal04/meta_vision/r
 
 **Photos on request (default)** uses Meta's standalone Photo capability for explicit photo and view requests only. The app briefly releases Bluetooth call audio, captures one image, closes the session and restores audio. Setup can retry once before capture. There is no video fallback. Full resolution is optional.
 
-**Continuous video** restores the original glasses-to-phone stream. Tap **Start with video**. ChatGPT or standard Gemini receives a recent frame with each question. Explicit photo requests use the in-stream photo API. Stale frames expire after two seconds. If interrupted or paused by the glasses, the session ends. Restart from Home. The experimental music gesture is limited to photo mode.
+**Continuous video** restores the original glasses-to-phone stream. Tap **Start with video**. ChatGPT or standard Gemini receives a recent frame with each question. Explicit photo requests use the in-stream photo API. Stale frames expire after two seconds. If interrupted or paused by the glasses, the session ends. Restart from Home or use the controls below.
 
 **Gemini Live** is a second opt-in under Continuous video when Gemini is selected. Tap **Start Gemini Live** to share live microphone audio and up to one JPEG frame per second with Google. The model answers directly about the live view. This mode uses the latest frame for visual questions and does not run the separate Android photo command parser or wake word filter. API usage charges can apply. Turn it off to use standard Gemini and on-device command routing.
 
@@ -34,9 +34,22 @@ All modes use Meta's camera permission and normal capture indicators. The app ke
 
 Standard Gemini retries transient server errors up to twice with increasing delays and respects Retry-After. On repeated HTTP 503 from the default model the final attempt uses `gemini-3.5-flash-lite` on the same Google account. A custom model stays selected. The same image and request body are reused. Wrong keys and exhausted quotas do not trigger retries. Long server delays are reported instead of holding the mic indefinitely. Live sessions use separate bounded reconnects.
 
+## Hands-free controls
+
+1. Choose **Settings → Camera → Continuous video** for video, or leave it off for photos on request. Gemini Live is a separate opt-in. Under **Hands-free controls** choose voice, double-tap, or the optional music shortcut.
+2. With glasses connected, turn on **Hands-free standby** on Home while the phone is unlocked. Approve camera access in Meta AI. An ongoing notification shows the current mode. Standby keeps the camera off. It does not persist across app restarts or disconnection.
+3. Wait for **Voice ready**. Say **start with video** in video mode, or **start conversation** in photo mode. Say **stop the conversation** to return to standby. The separate English standby listener works offline. It uses the selected microphone and extra battery. Check the microphone shown on Home. While listening during a conversation, standard recognition or Gemini Live handles the stop phrase. Standard mode also listens for a local stop during responses when voice standby is enabled.
+4. When **Double-tap ready** appears, double-tap the touch panel to start or stop. Meta must make the experimental Inputs feature available for your app, glasses and firmware. The app never simulates a touch with an unrelated phone media button. A camera pause from the glasses also ends the session.
+5. If double-tap is unavailable, switch off standby, enable **Spotify shortcut**, grant notification access, and set **Tap and hold → Music** in Meta AI. Sign in to Spotify, play once through the glasses, then pause it and enable standby again. Hold the touch panel with the phone locked, screen off or Meta Vision open. The app pauses new local playback and toggles the selected mode. Spotify Connect on another device, paused sessions, and buffering do not count. Other controls starting playback through the glasses can also trigger this shortcut. Turn it off for normal music. If call audio blocks music on your phone, try the phone microphone.
+6. **Stop conversation** leaves standby armed. **Turn off all** in the notification ends both. A person or audio source near the active microphone can also say the start phrase. Disable standby when done.
+
+### Hardware checks
+
+Use a non-sensitive scene. Confirm the camera indicator stays off in idle, turns on after an explicit video start, and turns off after stop. Repeat with the screen locked. Check the second start and stop, a disconnect, and notification shutdown. Confirm a different headset, a paused Spotify session and remote Spotify Connect do not trigger the app. Check normal voice commands and photo capture after switching video off.
+
 ## Build and verify
 
-JDK 17 and Android SDK 36. Run `./gradlew testDebugUnitTest assembleDebug`. Successful main builds publish the APK in GitHub Releases. Unit tests use simulated HTTP responses without real credentials. Physical glasses and a provider account are needed to verify audio, camera, streaming, and inference end to end. Standalone capture is experimental and requires compatible firmware.
+JDK 17 and Android SDK 36. Run `bash tools/prepare-voice.sh` first, then `./gradlew testDebugUnitTest assembleDebug`. The preparation step downloads and checks the Vosk English model and includes its license. Run it again after a clean. Successful main builds publish the APK in GitHub Releases. Unit tests use simulated HTTP responses without real credentials. Physical glasses and a provider account are needed to verify audio, camera, streaming, and inference end to end. Standalone capture is experimental and requires compatible firmware.
 
 1. With video off, ask an ordinary question, say “take a photo”, then ask “what's in front of me?”. Confirm two single captures, normal indicators, previews, and no transcript review.
 2. Test a denied or interrupted capture. No earlier image should be reused.
