@@ -265,6 +265,14 @@ private fun Conversation(state: UiState, ready: Boolean, onStart: () -> Unit, on
         else -> "Start conversation"
       })
     }
+    Text("Saved on this phone: ${state.historyCount}/10 exchanges. Prior text is sent with follow-up questions and may increase AI usage.",
+        style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(onClick = Engine::clearHistory, enabled = !state.locked,
+        modifier = Modifier.fillMaxWidth()) { Text("Clear conversation history") }
+    if (state.geminiLive) Text("Gemini Live uses its own session context; saved exchanges apply to standard Gemini and ChatGPT.",
+        style = MaterialTheme.typography.bodySmall)
+    if (state.locked) Text("Stop the conversation and standby to clear history.",
+        style = MaterialTheme.typography.bodySmall)
     if (ready || state.standby || state.arming) {
       if (!state.running || state.standby) {
         Toggle(if (state.arming) "Preparing standby…" else "Hands-free standby",
