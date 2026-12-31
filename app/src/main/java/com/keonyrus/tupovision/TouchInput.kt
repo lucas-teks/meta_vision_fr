@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The input-only session never adds a camera. A running video uses its existing session instead. */
 object TouchInput {
-  private const val UNAVAILABLE = "Double-tap unavailable. Try voice or the music shortcut."
+  const val UNAVAILABLE = "Direct touch unavailable"
 
   suspend fun standalone(selector: DeviceSelector, status: (String) -> Unit, select: () -> Unit) {
     try {
@@ -51,16 +51,31 @@ object TouchInput {
       throw e
     } catch (e: Exception) {
       Engine.log("Touch session: ${e.message}")
-      status(UNAVAILABLE)
+      status("$UNAVAILABLE · ${e.message?.take(100)}")
     }
   }
 
   // Meta may decline experimental Inputs. It must never abort the camera or the voice listener.
   suspend fun attach(session: DeviceSession, status: (String) -> Unit, select: () -> Unit) {
+    repeat(2) { attempt ->
+      var failure: String? = null
+      observe(session, { if (it.startsWith(UNAVAILABLE)) failure = it else status(it) }, select)
+      val reason = failure ?: return
+      if (attempt == 1 || Regex("denied|unsupported|permission|not approved|not enabled", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
+        status(reason)
+        return
+      }
+      status("Retrying touch connection…")
+      delay(1100)
+    }
+  }
+
+  private suspend fun observe(session: DeviceSession, status: (String) -> Unit, select: () -> Unit) {
     try {
+      var detail = "Meta did not grant touch input"
       val inputs = session.addInputs(InputsConfiguration(
-          sources = setOf(InputSource.CAPTOUCH), consumeBack = false)).getOrNull()
-          ?: error("Meta did not grant touch input")
+          sources = setOf(InputSource.CAPTOUCH), consumeBack = false)).onFailure { issue, _ -> detail = issue.description }.getOrNull()
+          ?: error(detail)
       try {
         coroutineScope {
           launch {
@@ -74,7 +89,7 @@ object TouchInput {
               if (state == InputsState.ACTIVE) {
                 wasActive = true
                 status("Double-tap ready")
-              } else if (wasActive) status("Double-tap paused")
+              } else if (wasActive && state == InputsState.INACTIVE) error("Input disconnected")
             }
           }
           launch {
@@ -94,7 +109,7 @@ object TouchInput {
       throw e
     } catch (e: Exception) {
       Engine.log("Touch input: ${e.message}")
-      status(UNAVAILABLE)
+      status("$UNAVAILABLE · ${e.message?.take(100)}")
     }
   }
 }
