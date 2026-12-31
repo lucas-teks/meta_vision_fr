@@ -1,5 +1,7 @@
 package com.keonyrus.tupovision
 
+import java.net.UnknownHostException
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.util.Base64
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -22,6 +24,24 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
+const val GEMINI_DNS_HELP = "Cannot reach Google’s Gemini server (DNS). Switch Wi-Fi or mobile data, check Private DNS or VPN settings, then refresh models."
+
+data class GeminiModel(val id: String, val title: String, val standard: Boolean, val live: Boolean) {
+  fun supports(isLive: Boolean) = if (isLive) live else standard
+
+  companion object {
+    fun preferred(all: List<GeminiModel>, saved: String, live: Boolean): String {
+      val compatible = all.filter { it.supports(live) }
+      if (compatible.any { it.id == saved }) return saved
+      return compatible.sortedBy { model ->
+        val id = model.id
+        (if ("flash" in id) 0 else 4) + (if ("preview" in id || "exp" in id) 2 else 0) +
+            (if ("lite" in id) 1 else 0)
+      }.firstOrNull()?.id ?: saved
+    }
+  }
+}
+
 /** A single prepared turn is reused on temporary server failures, including its original JPEG. */
 class GeminiClient(
   private val client: OkHttpClient = OkHttpClient.Builder()
@@ -32,7 +52,44 @@ class GeminiClient(
       .followRedirects(false)
       .build(),
   private val wait: suspend (Long) -> Unit = { delay(it) },
+  private val route: (OkHttpClient) -> OkHttpClient = { it },
 ) {
+  private val endpoint = "https://generativelanguage.googleapis.com/v1beta/models".toHttpUrl()
+
+  suspend fun listModels(apiKey: String, status: (String) -> Unit = {}): List<GeminiModel> {
+    require(apiKey.isNotBlank()) { "Save a Gemini API key first." }
+    val found = linkedMapOf<String, GeminiModel>()
+    val seen = mutableSetOf<String>()
+    var token = ""
+    do {
+      check(seen.add(token) && seen.size <= 100) { "Invalid Gemini model pagination. Refresh the list." }
+      val url = endpoint.newBuilder().addQueryParameter("pageSize", "100")
+      if (token.isNotEmpty()) url.addQueryParameter("pageToken", token)
+      val request = Request.Builder().url(url.build()).header("x-goog-api-key", apiKey.trim()).build()
+      val root = try {
+        json(request, status)
+      } catch (e: Temporary) {
+        throw ApiException(e.status, "Google is busy. Refresh the model list shortly.")
+      }
+      val rows = root.optJSONArray("models") ?: JSONArray()
+      for (i in 0 until rows.length()) {
+        val row = rows.optJSONObject(i) ?: continue
+        val name = row.optString("name")
+        if (!name.startsWith("models/gemini", true)) continue
+        val id = name.removePrefix("models/")
+        if (!id.matches(Regex("[a-zA-Z0-9_.-]+"))) continue
+        val methods = row.optJSONArray("supportedGenerationMethods") ?: JSONArray()
+        val actions = (0 until methods.length()).map { methods.optString(it).lowercase() }
+        val live = "bidigeneratecontent" in actions
+        val standard = "generatecontent" in actions &&
+            !Regex("(^|-)(tts|embedding|image|imagen|native-audio)(-|$)").containsMatchIn(id)
+        found[id] = GeminiModel(id, row.optString("displayName").ifBlank { id }, standard, live)
+      }
+      token = root.optString("nextPageToken").trim()
+    } while (token.isNotEmpty())
+    return found.values.sortedBy { it.id }
+  }
+
   private class Temporary(val status: Int, val retryAfterMs: Long?) : IOException()
 
   private fun retryAfter(value: String?): Long? {
@@ -68,7 +125,7 @@ class GeminiClient(
           .put("systemInstruction", JSONObject().put("parts", JSONArray().put(textPart(instructions))))
       body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
     }
-    var target = modelId
+    val target = modelId
     for (attempt in 1..3) {
       val request = Request.Builder()
           .url("https://generativelanguage.googleapis.com/v1beta/models/" + target + ":generateContent")
@@ -76,14 +133,11 @@ class GeminiClient(
           .post(payload)
           .build()
       try {
-        return send(request)
+        return answer(json(request, status))
       } catch (e: Temporary) {
         val pause = maxOf(e.retryAfterMs ?: 0L, (1000L shl (attempt - 1)) + Random.nextLong(350L))
         if (attempt == 3 || pause > 15_000L) {
           throw ApiException(e.status, "Gemini is temporarily unavailable (HTTP ${e.status}). Try again later.")
-        }
-        if (attempt == 2 && modelId == DEFAULT_GEMINI_MODEL && e.status == 503) {
-          target = "gemini-3.5-flash-lite"
         }
         status("Gemini busy · retry ${attempt}/2 · $target")
         wait(pause)
@@ -92,9 +146,25 @@ class GeminiClient(
     error("Gemini retries exhausted")
   }
 
-  private suspend fun send(request: Request): String =
+  // A DNS failure happens before any request body reaches Google. Retry the identical request
+  // after re-evaluating the route. Never replay a timed-out POST on another connection.
+  private suspend fun json(request: Request, status: (String) -> Unit): JSONObject {
+    for (attempt in 0..2) {
+      try {
+        return send(request)
+      } catch (e: UnknownHostException) {
+        if (attempt == 2) throw e
+        status("Reconnecting to Google · DNS retry ${attempt + 1}/2")
+        wait(if (attempt == 0) 900L else 2300L)
+      }
+    }
+    error("Could not reach Gemini")
+  }
+
+  private suspend fun send(request: Request): JSONObject =
       suspendCancellableCoroutine { cont ->
-      val call = client.newCall(request)
+      val call = route(client).newCall(request)
+      if (request.method == "GET") call.timeout().timeout(15, TimeUnit.SECONDS)
       cont.invokeOnCancellation { call.cancel() }
       call.enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -116,15 +186,7 @@ class GeminiClient(
                 }
                 throw ApiException(r.code, "Gemini HTTP ${r.code}: $hint")
               }
-              val root = JSONObject(r.body?.string().orEmpty())
-              val reply = root.optJSONArray("candidates")?.optJSONObject(0)
-                  ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-              val out = StringBuilder()
-              for (i in 0 until reply.length()) {
-                val part = reply.optJSONObject(i) ?: continue
-                if (!part.optBoolean("thought")) out.append(part.optString("text"))
-              }
-              out.toString().trim().ifEmpty { error("Gemini returned no spoken answer.") }
+              JSONObject(r.body?.string().orEmpty())
             }
             if (cont.isActive) cont.resume(result)
           } catch (e: Exception) {
@@ -133,4 +195,15 @@ class GeminiClient(
         }
       })
     }
+
+  private fun answer(root: JSONObject): String {
+    val reply = root.optJSONArray("candidates")?.optJSONObject(0)
+        ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+    val out = StringBuilder()
+    for (i in 0 until reply.length()) {
+      val part = reply.optJSONObject(i) ?: continue
+      if (!part.optBoolean("thought")) out.append(part.optString("text"))
+    }
+    return out.toString().trim().ifEmpty { error("Gemini returned no spoken answer.") }
+  }
 }
