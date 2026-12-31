@@ -98,7 +98,7 @@ jobs:
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci
 
       - name: Upload APK artifact
-        if: success()
+        if: success() && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
           path: out/meta-vision.apk
@@ -125,3 +125,51 @@ jobs:
           gh release download latest --pattern meta-vision.apk --dir "$RUNNER_TEMP/check"
           echo "$SHA256  $RUNNER_TEMP/check/meta-vision.apk" | sha256sum --check
           echo "Verified published meta-vision.apk SHA-256 $SHA256"
+
+  speech:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash tools/prepare-voice.sh
+      - name: Exercise offline start and stop on generated speech
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -qy espeak-ng sox
+          python3 -m venv "$RUNNER_TEMP/speech"
+          source "$RUNNER_TEMP/speech/bin/activate"
+          pip install -q vosk==0.3.45
+          unzip -q app/build/generated/wakeAssets/wake-model.zip -d "$RUNNER_TEMP/speech"
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, vosk
+          model = vosk.Model(os.environ['RUNNER_TEMP']+'/speech/vosk-model-small-en-us-0.15')
+          kotlin = pathlib.Path('app/src/main/java/com/keonyrus/tupovision/OfflineCommands.kt').read_text()
+          grammar = re.findall(r'"([^"]+)"', kotlin.split('JSONArray(listOf(')[1].split(')).toString()')[0])
+          assert 'start with video' in grammar and 'stop the conversation' in grammar
+          commands = ['start with video', 'start conversation', 'stop the conversation']
+          hits = set()
+          for voice in ('en-us', 'en-gb', 'en-gb-scotland'):
+              if subprocess.run(['espeak-ng','-v',voice,'--stdout','test'],capture_output=True).returncode: continue
+              for phrase in commands + ['do not start with video', 'how do i start with video', 'play music', 'stop']:
+                  wav = subprocess.check_output(['espeak-ng','-v',voice,'-s','145','--stdout',phrase])
+                  raw = subprocess.check_output(['sox','-t','wav','-','-t','s16','-r','16000','-c','1','-'],input=wav)
+                  rec = vosk.KaldiRecognizer(model,16000,json.dumps(grammar))
+                  audio = bytes(8000) + raw + bytes(48000)
+                  decoded = []
+                  for i in range(0,len(audio),3200):
+                      if rec.AcceptWaveform(audio[i:i+3200]):
+                          decoded.append(json.loads(rec.Result()).get('text',''))
+                  heard=' '.join(decoded).strip()
+                  print('Voice check', voice, phrase,'=>',heard)
+                  if heard == phrase: hits.add(phrase)
+                  if phrase not in commands: assert heard not in commands
+          assert set(commands) <= hits
+          PY
+
