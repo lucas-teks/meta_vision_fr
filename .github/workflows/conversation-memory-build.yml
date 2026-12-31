@@ -1,0 +1,50 @@
+name: Build conversation memory APK
+on:
+  push:
+    branches: [codex/temporary-conversation-memory]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Prepare offline voice
+        run: bash tools/prepare-voice.sh
+      - name: Prepare project signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/signing.p12"
+            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/signing.p12" >> "$GITHUB_ENV"
+            echo "Signing: project key"
+          else
+            echo "Signing: temporary debug key"
+          fi
+      - name: Run unit tests and build APK
+        env:
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          GITHUB_RUN_NUMBER=11 ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          test -n "$(find app/build/test-results/testDebugUnitTest -name 'TEST-*.xml' -print -quit)"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -tq "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk"
+          sha256sum "$apk"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.p12"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meta-vision-memory-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
