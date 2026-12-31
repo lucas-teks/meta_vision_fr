@@ -8,7 +8,7 @@ mkdir -p "$assets"
 download=$(mktemp)
 trap 'rm -f "$download"' EXIT
 for url in "https://alphacephei.com/vosk/models/$model" \
-           "https://huggingface.co/localstack/vosk-models/resolve/main/$model" ; do
+           "https://huggingface.co/rhasspy/vosk-models/resolve/main/en/$model" ; do
   if curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$url" -o "$download" &&
      echo "$sha  $download" | sha256sum --check --status; then
     break
