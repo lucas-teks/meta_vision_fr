@@ -15,6 +15,7 @@ import com.meta.wearable.dat.camera.types.VideoFrame
 import com.meta.wearable.dat.camera.types.VideoQuality
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.DeviceSelector
+import com.meta.wearable.dat.core.session.DeviceSession
 import com.meta.wearable.dat.core.session.DeviceSessionState
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineStart
@@ -67,7 +68,13 @@ class VideoFeed {
     }
   }
 
-  suspend fun run(selector: DeviceSelector, status: (String) -> Unit, ready: suspend () -> Unit) {
+  suspend fun run(
+      selector: DeviceSelector,
+      status: (String) -> Unit,
+      onPaused: () -> Unit,
+      controls: suspend (DeviceSession) -> Unit,
+      ready: suspend () -> Unit,
+  ) {
     val session = Wearables.createSession(selector).getOrNull()
         ?: error("Could not open a glasses session")
     try {
@@ -80,7 +87,8 @@ class VideoFeed {
             ?: error("Glasses did not connect in time")
         launch(start = CoroutineStart.UNDISPATCHED) {
           session.state.collect {
-            if (it == DeviceSessionState.PAUSED || it == DeviceSessionState.STOPPED)
+            if (it == DeviceSessionState.PAUSED) onPaused()
+            if (it == DeviceSessionState.STOPPED)
               error("Glasses session interrupted. Restart the conversation to resume.")
           }
         }
@@ -104,7 +112,7 @@ class VideoFeed {
               video.state.collect { state ->
                 when (state) {
                   StreamState.STREAMING -> started = true
-                  StreamState.PAUSED -> error("Video paused. Restart the conversation to resume.")
+                  StreamState.PAUSED -> onPaused()
                   StreamState.CLOSED -> error("Video closed. Check the glasses connection.")
                   StreamState.STOPPED -> if (started) error("Video stopped on the glasses.")
                   else -> Unit
@@ -119,6 +127,7 @@ class VideoFeed {
               true
             } ?: error("No video from the glasses. Check the connection and try again.")
             status("Video streaming")
+            launch { controls(session) }
             ready()
             awaitCancellation()
           }
