@@ -53,6 +53,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           cache-provider: basic
+          # By default only the main branch fills the cache, and development builds start cold.
+          cache-read-only: false
 
       - name: Verify and bundle offline voice commands
         run: bash tools/prepare-voice.sh
