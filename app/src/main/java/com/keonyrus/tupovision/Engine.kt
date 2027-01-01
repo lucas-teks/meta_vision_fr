@@ -186,6 +186,8 @@ object Engine {
   private const val WANTED = "standby_wanted"
   /** How long triggers may take to open before the announcement stops waiting for them. */
   private const val SETTLE_MS = 12_000L
+  private const val START_BEAT_MS = 7_000L
+  private const val START_LIMIT_MS = 49_000L
 
   val REQUIRED_PERMISSIONS: Array<String> =
       arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN,
@@ -201,8 +203,9 @@ object Engine {
 
   // Glasses
   private var wearablesReady = false
-  internal var selector: DeviceSelector = AutoDeviceSelector()
-    private set
+  private var picker: DeviceSelector? = null
+  /** Created on first use: the SDK must not be touched before it is initialized. */
+  internal val selector: DeviceSelector get() = picker ?: AutoDeviceSelector().also { picker = it }
   private var sdkJob: Job? = null
   private var watchJob: Job? = null
   private var refusals = 0
@@ -215,6 +218,7 @@ object Engine {
   private var voiceJob: Job? = null
   private var settleJob: Job? = null
   private var silenceJob: Job? = null
+  private var patienceJob: Job? = null
   private var photoTouch: Job? = null
   private var stopListener: Job? = null
   private var openedAt = 0L
@@ -306,6 +310,7 @@ object Engine {
     app = application
     Journal.attach(app)
     Awake.attach(app)
+    writeDefaults()
     restoreHistory()
     val prefs = prefs()
     update {
@@ -351,6 +356,20 @@ object Engine {
     refreshEnvironment()
     if (_state.value.signedIn && !_state.value.liveMode) refreshModels()
     if (_state.value.liveMode && _state.value.geminiKeySet) refreshGeminiModels()
+  }
+
+  /**
+   * The original app has other defaults: English, photos only, microphone always open. Written down,
+   * ours still hold if that version is installed over this one as a fallback.
+   */
+  private fun writeDefaults() {
+    val prefs = prefs()
+    val edit = prefs.edit()
+    if (!prefs.contains("language")) edit.putString("language", "fr-FR")
+    mapOf("continuous_video" to true, "gemini_live_video" to true, "live_mode" to true,
+        "local_questions" to false, "voice_control" to false)
+        .forEach { (key, value) -> if (!prefs.contains(key)) edit.putBoolean(key, value) }
+    edit.apply()
   }
 
   /** Re-reads what can change while the app is in the background: installs and permissions. */
@@ -517,7 +536,7 @@ object Engine {
       wearablesReady = false
       runCatching { Wearables.reset() }
       delay(800)
-      selector = AutoDeviceSelector()
+      picker = null
       openSdk()
     }
   }
@@ -902,9 +921,9 @@ object Engine {
     val settings = _state.value
     val sounds = settings.soundSigns && !settings.compatibility
     val voice = settings.voiceSigns && !settings.compatibility
-    fun say(text: Int) {
+    fun say(text: Int, always: Boolean = false) {
       Journal.add(Ev.ANNOUNCE, effect.name)
-      if (voice) signals.say(app.getString(text))
+      if (voice) signals.say(app.getString(text), always = always)
     }
     when (effect) {
       Effect.OPEN_TRIGGERS -> openTriggers()
@@ -920,7 +939,7 @@ object Engine {
       }
       Effect.SIGN_STOPPED -> if (sounds) signals.play(Sound.STOPPED, 4_000L)
       Effect.SIGN_PROBLEM -> {
-        machine.problem?.let { say(it.text()) }
+        machine.problem?.let { say(it.text(), always = true) }
         dismissLater()
       }
       Effect.SIGN_READY -> say(R.string.say_ready)
@@ -1436,7 +1455,25 @@ object Engine {
       }
     }
     startJob?.start()
+    patienceJob = scope.launch { waitForStart() }
   }
+
+  /** Connecting can take a while. Silence would sound like a failure, and it must not last forever. */
+  private suspend fun waitForStart() {
+    var waited = 0L
+    while (waited < START_LIMIT_MS) {
+      delay(START_BEAT_MS)
+      if (machine.talk != Talk.STARTING) return
+      // Somebody is reading the permission screen of Meta AI. That takes the time it takes.
+      if (askingPermission) continue
+      waited += START_BEAT_MS
+      val settings = _state.value
+      if (settings.soundSigns && !settings.compatibility) signals.play(Sound.HEARD, 300L)
+    }
+    fail(if (feedSeen) Problem.NETWORK else Problem.GLASSES, "start took too long")
+  }
+
+  private var askingPermission = false
 
   /** Whether this conversation received video, to tell a lost camera from glasses that never answered. */
   private var feedSeen = false
@@ -1448,7 +1485,12 @@ object Engine {
         .onSuccess { status -> granted = status == PermissionStatus.Granted }
         .onFailure { error, _ -> log("Camera permission check: ${error.description}") }
     if (!granted && requestPermission != null) {
-      granted = requestPermission(Permission.CAMERA) == PermissionStatus.Granted
+      askingPermission = true
+      try {
+        granted = requestPermission(Permission.CAMERA) == PermissionStatus.Granted
+      } finally {
+        askingPermission = false
+      }
       // Meta AI covered this app. Android gives the microphone back once it is visible again.
       withTimeoutOrNull(4000L) { while (!visible) delay(50) }
     }
@@ -1498,13 +1540,14 @@ object Engine {
     liveTried.clear()
     feed = null
     arbiter.changed(SystemClock.elapsedRealtime())
-    retire(startJob, turnJob, listenJob, photoTouch, stopListener, silenceJob)
+    retire(startJob, turnJob, listenJob, photoTouch, stopListener, silenceJob, patienceJob)
     startJob = null
     listenJob = null
     turnJob = null
     photoTouch = null
     stopListener = null
     silenceJob = null
+    patienceJob = null
     stt?.destroy()
     stt = null
     tts?.stop()
