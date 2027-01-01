@@ -6,6 +6,11 @@ on:
     branches: [main, dev/rc1]
     paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      kit:
+        description: Produire les quatre APK de la visite
+        type: boolean
+        default: false
 
 # Read-only by default. Only the publish job, limited to main, may write to the repository.
 permissions:
@@ -24,18 +29,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - index: 0
-            variant: PRINCIPALE
-            sdk: 1.0.1
-            simulation: true
-          - index: 1
-            variant: ALTERNATIVE-SDK
-            sdk: 1.2.0
-            simulation: false
+        # Every build makes the two current variants. A release, or a build started with "kit", also
+        # makes the original behaviour and a way back from it. Each one installs over the previous.
+        include: ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.kit)
+          && '[{"index":0,"variant":"PRINCIPALE","sdk":"1.0.1","simulation":true},
+               {"index":1,"variant":"ALTERNATIVE-SDK","sdk":"1.2.0","simulation":false},
+               {"index":2,"variant":"ORIGINE","sdk":"1.0.1","simulation":false,"ref":"base-v1"},
+               {"index":3,"variant":"RETOUR-PRINCIPALE","sdk":"1.0.1","simulation":false}]'
+          || '[{"index":0,"variant":"PRINCIPALE","sdk":"1.0.1","simulation":true},
+               {"index":1,"variant":"ALTERNATIVE-SDK","sdk":"1.2.0","simulation":false}]') }}
     name: ${{ matrix.variant }} (SDK ${{ matrix.sdk }})
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ matrix.ref || github.sha }}
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
@@ -164,6 +171,27 @@ jobs:
         if: always()
         with:
           name: SMOKE
+          path: smoke-out/*
+
+  # Installs the four APKs of the visit over each other, keeping their data.
+  updates:
+    needs: apk
+    if: inputs.kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Update from one version to the next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tools/smoke/updates.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: UPDATES
           path: smoke-out/*
 
   publish:
