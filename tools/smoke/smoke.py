@@ -86,6 +86,7 @@ def run():
     expect("double-tap stops it", "Conversation terminée", at)
     expect("standby returns", "TAP OPERATIONAL", at)
 
+    time.sleep(2)  # A gesture right after a stop counts as its echo.
     at = mark()
     act("TAP")
     expect("second conversation", "Conversation active", at, 60)
