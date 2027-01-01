@@ -1494,7 +1494,11 @@ object Engine {
         throw e
       } catch (e: Exception) {
         // A disconnection also ends the video with an error. It is not a second problem.
-        if (machine.talking) fail(if (feedSeen) Problem.VIDEO else Problem.GLASSES, e.message ?: e.javaClass.simpleName)
+        if (!machine.talking) return@launch
+        if (_state.value.glasses?.open == false) {
+          Journal.add(Ev.CAMERA, "lunettes pliées")
+          send(StandbyEvent.StopAsked)
+        } else fail(if (feedSeen) Problem.VIDEO else Problem.GLASSES, e.message ?: e.javaClass.simpleName)
       }
     }
     startJob?.start()

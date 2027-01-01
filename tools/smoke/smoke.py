@@ -97,6 +97,7 @@ def run():
     expect("glasses are seen as away", "Lunettes déconnectées", at)
     time.sleep(2)
     confirm("service survives the case", service())
+    confirm("the screen waits for the glasses, without an error", bool(find("En attente des lunettes")))
     shot("accueil-attente")
     at = mark()
     act("ON")

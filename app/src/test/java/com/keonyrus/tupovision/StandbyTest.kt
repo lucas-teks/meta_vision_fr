@@ -54,6 +54,15 @@ class StandbyTest {
     assertEquals(Talk.NONE, run.state.talk)
   }
 
+  @Test fun glassesPutAwayAreWaitedForNotReportedAsAProblem() {
+    // The video breaks first, and the disconnection follows, before or after the cleanup.
+    for (order in listOf(listOf(LinkDown, TalkClosed), listOf(TalkClosed, LinkDown))) {
+      val run = talking().on(Failed(Problem.VIDEO), *order.toTypedArray())
+      assertEquals(Stage.WAITING, run.state.stage)
+    }
+    assertEquals(Problem.QUOTA, talking().on(Failed(Problem.QUOTA), TalkClosed, LinkDown).state.problem)
+  }
+
   @Test fun glassesBackBeforeCleanupEndsStillReopensTriggersOnce() {
     val run = talking().clear().on(LinkDown, LinkUp, TalkClosed)
     assertEquals(1, run.effects.count { it == Effect.OPEN_TRIGGERS })

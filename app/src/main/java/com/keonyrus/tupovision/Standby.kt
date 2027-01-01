@@ -73,7 +73,9 @@ data class Standby(
       else Step(copy(link = true, problem = null),
           if (armed && talk == Talk.NONE) listOf(Effect.OPEN_TRIGGERS) else emptyList())
     StandbyEvent.LinkDown ->
-      if (!link) Step(this) else end(copy(link = false, announced = null), Effect.CLOSE_TRIGGERS)
+      // Glasses put away explain their own silence: that is waiting, not a problem.
+      if (!link) Step(this) else end(copy(link = false, announced = null,
+          problem = problem.takeUnless { it in AWAY }), Effect.CLOSE_TRIGGERS)
     StandbyEvent.StartAsked ->
       if (!link || talk != Talk.NONE) Step(this)
       else Step(copy(talk = Talk.STARTING, problem = null),
@@ -105,6 +107,10 @@ data class Standby(
         Readiness.NONE -> Effect.SIGN_MANUAL
       }))
     }
+  }
+
+  private companion object {
+    val AWAY = setOf(Problem.VIDEO, Problem.GLASSES, Problem.GLASSES_STUCK)
   }
 
   private fun end(next: Standby, vararg first: Effect): Step =
