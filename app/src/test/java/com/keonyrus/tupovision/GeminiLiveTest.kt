@@ -55,7 +55,7 @@ class GeminiLiveTest {
     assertEquals("h", full.getJSONObject("sessionResumption").getString("handle"))
     assertTrue(full.has("inputAudioTranscription"))
     val basic = JSONObject(GeminiLive.setupMessage("m", "consigne", "fr-FR", null, false)).getJSONObject("setup")
-    assertEquals(setOf("model", "generationConfig", "systemInstruction"), basic.keySet())
+    assertEquals(setOf("model", "generationConfig", "systemInstruction"), basic.keys().asSequence().toSet())
     assertFalse(basic.getJSONObject("generationConfig").has("speechConfig"))
   }
 

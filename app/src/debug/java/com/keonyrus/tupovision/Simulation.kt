@@ -41,6 +41,9 @@ object Simulation {
   const val ENABLED = true
   val PERMISSIONS: Array<String> = arrayOf(Manifest.permission.CAMERA)
 
+  /** An automated test replaces Google with a local server. Never set by hand. */
+  @Volatile var liveUrl: String? = null
+
   /** Names match the extras accepted by [SimulationReceiver]. */
   enum class Act(val label: String) {
     TAP("Double-tap"), CAPTURE("Bouton de capture"), SINGLE("Appui simple"), HOLD("Appui long"),
@@ -120,6 +123,7 @@ object Simulation {
 /** Lets an automated test press the same buttons: am broadcast … --es act TAP */
 class SimulationReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    intent.getStringExtra("live")?.let { Simulation.liveUrl = it }
     val name = intent.getStringExtra("act") ?: return
     Simulation.Act.entries.firstOrNull { it.name == name }?.let { Simulation.act(it) }
   }

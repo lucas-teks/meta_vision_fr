@@ -10,6 +10,7 @@ on:
 # Read-only by default. Only the publish job, limited to main, may write to the repository.
 permissions:
   contents: read
+  actions: read
 
 # One group per branch, so a development build never cancels a release.
 concurrency:
@@ -143,6 +144,27 @@ jobs:
           path: out/*
           if-no-files-found: error
           compression-level: 0
+
+  # Drives the simulation app on an emulator. Says nothing about real glasses or a real phone.
+  smoke:
+    needs: apk
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Drive the simulation app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tools/smoke/run.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: SMOKE
+          path: smoke-out/*
 
   publish:
     needs: apk

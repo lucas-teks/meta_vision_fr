@@ -136,7 +136,7 @@ class GeminiLive(
   private val threads = CopyOnWriteArrayList<Thread>()
 
   fun start() {
-    val request = Request.Builder().url(URL).header("x-goog-api-key", apiKey).build()
+    val request = Request.Builder().url(Simulation.liveUrl ?: URL).header("x-goog-api-key", apiKey).build()
     socket = network.route(client).newWebSocket(request, listener)
     threads += thread("gemini-mic") { micLoop() }
     threads += thread("gemini-voice") { voiceLoop() }
