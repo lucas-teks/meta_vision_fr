@@ -6,7 +6,7 @@ import re
 import sys
 import time
 
-from phone import adb, confirm, crashes, failures, out, shell, shot, tap, write_key
+from phone import adb, confirm, crashes, failures, find, out, shell, shot, tap, write_key
 
 APP = "fr.mvfr.assistant.sim"
 CODE = "com.keonyrus.tupovision"
@@ -135,6 +135,16 @@ def run():
         shell("input swipe 500 1700 500 500 400")
         time.sleep(0.7)
         shot("diagnostic-%d" % (index + 2))
+
+    for _ in range(2):
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    shot("accueil-grande-police")
+    confirm("the main button fits in the largest print", bool(find("Parler")))
+    shell("settings put system font_scale 1.0")
+    time.sleep(2)
 
     shell("cmd statusbar expand-notifications")
     time.sleep(2)

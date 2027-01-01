@@ -29,6 +29,16 @@ def kept(version, expected):
     confirm("%s keeps every setting %s" % (version, lost or ""), not lost)
 
 
+def invited(seconds=60):
+    """Android delivers the news of an update late on an emulator that has only just started."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if "Appuyez ici pour réactiver" in shell("dumpsys notification --noredact", check=False):
+            return True
+        time.sleep(2)
+    return False
+
+
 def open_app():
     shell("am start -W -n %s/%s.MainActivity" % (APP, CODE))
     time.sleep(6)
@@ -57,11 +67,9 @@ def run(principal, alternative, original, back):
         adb("install", "-r", apk, timeout=300)
         confirm(name + " installs over the previous one", code() > last)
         last = code()
-        time.sleep(8)
         ours = name != "3-origine"
         if ours:
-            confirm(name + " invites to switch on again",
-                    "Appuyez ici pour réactiver" in shell("dumpsys notification --noredact", check=False))
+            confirm(name + " invites to switch on again", invited())
         open_app()
         confirm(name + " runs", bool(shell("pidof " + APP, check=False).strip()))
         shot(name)
