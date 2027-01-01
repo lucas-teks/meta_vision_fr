@@ -11,7 +11,7 @@ Fork Android (Kotlin, Jetpack Compose) de Meta Vision, transformé en assistant 
 
 L'utilisatrice est une personne âgée francophone, malvoyante (DMLA). Elle ne lit pas un écran de téléphone confortablement et ne doit jamais avoir à comprendre un message technique.
 
-- Téléphone : POCO F5, HyperOS 3, le plus souvent verrouillé dans une poche.
+- Téléphone : POCO F5, HyperOS 3, le plus souvent verrouillé dans une poche. Tupo Vision, lui, tourne sur un Samsung A12 : les lunettes passeront de l'un à l'autre.
 - Lunettes : **Ray-Ban Meta Gen 2**. Ne jamais supposer qu'un comportement observé sur Gen 1, Oakley ou Display vaut pour la Gen 2.
 - Le mainteneur développe sur macOS (fish, VS Code), vient du frontend et connaît peu Android natif. Expliquer les décisions structurantes dans ces termes.
 
@@ -53,11 +53,14 @@ gh run view <id> -R lucas-teks/meta_vision_fr --log-failed
 gh workflow run build.yml -R lucas-teks/meta_vision_fr --ref <branche-ou-tag>
 ```
 
-- [build.yml](.github/workflows/build.yml) prépare le modèle Vosk, lance les tests unitaires, compile, signe et publie. **Ne pas le renommer ni le remplacer** : son compteur `GITHUB_RUN_NUMBER` alimente `versionCode`.
-- Aujourd'hui il ne se déclenche que sur `main` ou à la main, et publie un APK debug. Le lot A change cela (voir la roadmap).
+- [build.yml](.github/workflows/build.yml) se déclenche sur `dev/rc1` et `main` (sauf si seuls des `.md` changent). Il prépare le modèle Vosk, lance les tests unitaires, compile, signe et contrôle chaque APK. **Ne pas le renommer ni le remplacer** : son compteur `GITHUB_RUN_NUMBER` alimente `versionCode`.
+- Artifacts : un par variante (`PRINCIPALE`, `ALTERNATIVE-SDK`), plus `SMOKE`. Sur `main` s'ajoutent `ORIGINE` (étiquette `base-v1`), `RETOUR-PRINCIPALE` et la release.
+- Job `smoke`, hors `main` : [tools/smoke](tools/smoke) pilote l'APK Simulation sur un émulateur, avec un faux serveur Gemini Live. Captures, journal et logcat dans l'artifact `SMOKE`. **C'est le seul endroit où l'application s'exécute avant le POCO** : regarder les captures après tout changement d'interface.
+- Job `updates` : installe les quatre APK de la visite les uns sur les autres et vérifie que clé et réglages survivent. À lancer avec `gh workflow run build.yml -R lucas-teks/meta_vision_fr --ref dev/rc1 -f kit=true`.
+- Un push sur `dev/rc1` annule l'exécution en cours de cette branche.
 - [conversation-memory-build.yml](.github/workflows/conversation-memory-build.yml) est obsolète : il vise la branche `codex/temporary-conversation-memory`, absente du fork, et force `GITHUB_RUN_NUMBER=11`. Il ne se déclenche jamais. Conservé en l'état ; suppression proposée, pas décidée.
 - `minSdk` 31, `compileSdk`/`targetSdk` 36, JDK 17, AGP 8.11.1, Kotlin 2.2.21.
-- `applicationId` = `com.keonyrus.tupovision` aujourd'hui, **identique à celui de Tupo Vision**. Le lot A le remplace par `fr.mvfr.assistant` (voir « Coexistence avec Tupo Vision »). Une fois la première version installée chez l'utilisatrice, ne plus jamais le changer. Le `namespace` Kotlin reste inchangé.
+- `applicationId` = `fr.mvfr.assistant`, suffixe `.sim` en simulation. Une fois la première version installée chez l'utilisatrice, **ne plus jamais le changer**. Le `namespace` Kotlin reste `com.keonyrus.tupovision`.
 
 ## Carte du code
 
@@ -65,21 +68,27 @@ Tout est dans [app/src/main/java/com/keonyrus/tupovision/](app/src/main/java/com
 
 | Fichier | Rôle |
 |---|---|
-| `Engine.kt` | Objet unique qui détient l'état (`UiState`, un `StateFlow`) et orchestre tout. L'équivalent d'un store global avec ses effets |
-| `KeepAliveService.kt` | Service de premier plan, notification, wake lock |
-| `TouchInput.kt` | Double-tap par l'API Meta Inputs, session sans caméra |
+| `Engine.kt` | Objet unique qui détient l'état (`UiState`, un `StateFlow`) et exécute les effets. L'équivalent d'un store global |
+| `Standby.kt` | Machine à états de la veille, pure. `Engine.send` est le seul à la modifier |
+| `Triggers.kt` | Déclencheurs, disponibilité réelle, `Arbiter` (anti-doublon), `Backoff` |
+| `Journal.kt` | Journal exportable, événements typés, masquage des secrets |
+| `KeepAliveService.kt` | Service de premier plan, notification et ses boutons, invitation à réactiver, `BootReceiver` |
+| `Awake.kt`, `Signals.kt` | Wake locks ; sons et annonces vocales |
+| `TouchInput.kt` | Double-tap et bouton de capture par l'API Meta Inputs, session sans caméra |
 | `MediaWatch.kt` | Raccourci Spotify et touche média « Suivant » |
-| `RemoteControl.kt` | Commandes de veille, conditions de départ, anti-doublon (`Gate`), reconnaissance du nom des lunettes |
+| `RemoteControl.kt`, `Commands.kt`, `SpeechTurn.kt` | Analyse des phrases françaises et anglaises, reconnaissance du nom des lunettes |
+| `OfflineCommands.kt` | Vosk, grammaire française |
 | `VideoFeed.kt`, `StillCapture.kt`, `Snapshot.kt`, `Frames.kt` | Caméra : flux, photo autonome, instantané, conversion JPEG |
-| `GeminiLive.kt` | WebSocket Gemini Live : micro, voix, images |
+| `GeminiLive.kt`, `LiveEnd.kt`, `Prompts.kt` | WebSocket Gemini Live ; que faire à la fermeture ; consignes données au modèle |
 | `GeminiClient.kt`, `GeminiNetwork.kt`, `NetDiag.kt` | Gemini standard, liste des modèles, réseau |
 | `Voice.kt` | Reconnaissance Android, synthèse vocale, routage Bluetooth (`AudioRouter`) |
-| `OfflineCommands.kt`, `Commands.kt`, `SpeechTurn.kt` | Vosk et analyse des commandes, en anglais aujourd'hui |
 | `SecureStore.kt` | Stockage chiffré |
 | `ChatGptAuth.kt`, `Responses.kt` | Fournisseur ChatGPT, conservé |
-| `MainActivity.kt` | Toute l'interface Compose, textes anglais en dur |
+| `MainActivity.kt`, `HomeScreen.kt` | Permissions, navigation ; écran quotidien |
+| `SettingsScreen.kt`, `DiagnosticsScreen.kt`, `Probes.kt`, `Texts.kt` | Installation et réglages ; diagnostic ; tests en un appui ; état vers texte |
+| `Simulation.kt` | Deux versions : lunettes simulées dans `app/src/debug`, vide dans `app/src/release` |
 
-Parcours d'une conversation : `acceptGesture` ou bouton → `start` → `begin` → `VideoFeed.run` → flux `STREAMING` → `startLive` → `AudioRouter.enableCall` → `GeminiLive.start` → `LiveEvents.onReady`. Toute sortie passe par `shutdown`, dont `retire` enchaîne le nettoyage avant le démarrage suivant.
+Parcours d'une conversation : geste → `Engine.gesture` → `press` → `Arbiter` → `send(StartAsked)` → effet `BEGIN_TALK` → `begin` → `VideoFeed.run` → flux `STREAMING` → `startLive` → `AudioRouter.enableCall` → `GeminiLive.start` → `LiveEvents.onReady` → `send(TalkReady)` → signal de départ. Toute sortie passe par `END_TALK` → `shutdown`, dont `retire` enchaîne le nettoyage avant `TalkClosed`, qui joue le signal d'arrêt et rouvre les déclencheurs.
 
 L'ordre « vidéo d'abord, micro Bluetooth ensuite » est **volontaire** : ouvrir le micro avant la session fait refuser la session par les lunettes ([issue #192](https://github.com/meta/meta-wearables-dat-android/issues/192)).
 
@@ -91,6 +100,8 @@ L'ordre « vidéo d'abord, micro Bluetooth ensuite » est **volontaire** : ouvri
 - **Wake lock** : empêche le processeur de dormir. Coûteux, donc réservé à la conversation.
 - **Coroutine** : proche d'une promesse annulable. `CancellationException` doit toujours être relancée, jamais avalée.
 - **HyperOS** tue les applications au-delà des règles Android. Autostart, batterie « Aucune restriction » et verrouillage dans les récents sont nécessaires, sans garantie.
+
+- **Initialisation paresseuse du SDK Meta** : ne jamais créer un objet Meta (`AutoDeviceSelector` par exemple) avant `Wearables.initialize`. Cela compile, puis plante au lancement.
 
 ## Ray-Ban Meta Gen 2 : ce que l'on sait
 
@@ -125,7 +136,7 @@ Vérifié dans la documentation le 1er janvier 2027. **Rien n'a été testé sur
 | Apports | Référence du fork | Débit vidéo débridé, flux interrompus signalés, erreur « lunettes non portées », correction de `isDevMode` |
 | Risques | Erreurs moins précises | Échec photo signalé avec audio d'appel, sur Gen 3 ([#279](https://github.com/meta/meta-wearables-dat-android/issues/279)) ; retour arrière non documenté par Meta |
 
-Décision : **1.0.1 par défaut**, car c'est la version de Tupo Vision, qui fonctionne sur les lunettes cibles ; 1.2.0 en APK alternatif. **Le code ne doit utiliser que l'API commune aux deux.** `mwdat-inputs` est figé à `1.0.1` dans [app/build.gradle.kts](app/build.gradle.kts), hors du catalogue : les quatre modules doivent toujours avoir la même version.
+Décision : **1.0.1 par défaut**, car c'est la version de Tupo Vision, qui fonctionne sur les lunettes cibles ; 1.2.0 en APK alternatif. **Le code ne doit utiliser que l'API commune aux deux.** La version se choisit avec `-PmwdatVersion=…` et s'applique aux quatre modules ensemble ([app/build.gradle.kts](app/build.gradle.kts)).
 
 ## Gemini
 
@@ -134,7 +145,8 @@ Décision : **1.0.1 par défaut**, car c'est la version de Tupo Vision, qui fonc
 - Ces conditions interdisent aussi l'avis médical et imposent 18 ans ou plus.
 - Données : dans l'EEE, Google applique au palier gratuit les règles des services payants, sans usage pour améliorer ses produits. Les échanges restent journalisés un temps limité.
 - Quotas gratuits relevés : `gemini-live-1`, 5 requêtes par minute et **20 par jour**. Pour les autres modèles, lire AI Studio. Le modèle doit rester configurable.
-- Inactivité de 120 s : fermeture `1008`, que `LiveEvents.onClosed` traite aujourd'hui comme une erreur définitive.
+- Inactivité de 120 s : fermeture `1008`, traitée comme une fin normale si la conversation avait commencé (`LiveEnd.kt`).
+- Quota épuisé ou modèle retiré : essai automatique d'un autre modèle Live, puis message prononcé.
 - Rien d'indépendant du fournisseur n'attend la question contractuelle.
 
 ## Décisions d'architecture
@@ -170,13 +182,13 @@ Un déclencheur prêt mais jamais confirmé est « À confirmer », jamais « Op
 - aucun : « Lunettes connectées. Utilisez le bouton du téléphone. » L'usage manuel reste toujours possible.
 
 ### Déclencheurs et arbitre
-Chaque déclencheur est isolé, réglable, testable seul et possède son statut. Tous passent par un arbitre unique, extension de `RemoteControl.Gate` : fenêtre anti-doublon commune, refus pendant un démarrage ou un arrêt. L'arrêt demandé par l'application ou la notification est toujours accepté.
+Chaque déclencheur est isolé, réglable, testable seul et possède son statut. Tous passent par `Arbiter` : fenêtre anti-doublon commune, refus pendant un démarrage ou un arrêt. L'arrêt demandé par l'application ou la notification est toujours accepté.
 
 Spotify et le double-tap Meta sont exclusifs, car l'appui long ferme la session Meta.
 
 ### Coexistence avec Tupo Vision
 Tupo Vision reste installé comme secours. Trois conséquences :
-- **Identifiant distinct obligatoire.** Même identifiant et clé différente : Android refuse l'installation. Le SDK ne fixe aucun identifiant, aucune autorité ni permission globale, et d'autres développeurs l'utilisent avec leurs propres identifiants en Developer Mode. Seul un essai sur les lunettes le confirmera pour nous.
+- **Identifiant distinct obligatoire**, en place. Même identifiant et clé différente : Android refuse l'installation. Le SDK ne fixe aucun identifiant, aucune autorité ni permission globale, et d'autres développeurs l'utilisent avec leurs propres identifiants en Developer Mode. Seul un essai sur les lunettes le confirmera pour nous.
 - **Schéma de retour distinct** (`mvfr` au lieu de `tupovision`). Sinon Android peut remettre la réponse de Meta AI à l'autre application, ce que Meta confirme ([#249](https://github.com/meta/meta-wearables-dat-android/issues/249)).
 - **Une seule application enregistrée à la fois** ([règle Meta](https://wearables.developer.meta.com/docs/develop/dat/permissions-requests/)). Relier la nôtre délie Tupo Vision automatiquement ; revenir à Tupo Vision demande d'y relancer la liaison. Les réglages des deux applications sont conservés. Couper la veille de l'une avant d'utiliser l'autre : toutes deux réagissent au raccourci Spotify.
 
@@ -187,24 +199,21 @@ Tupo Vision reste installé comme secours. Trois conséquences :
 ### Compatibilité
 Un interrupteur avancé rétablit le comportement d'origine ; chaque amélioration peut aussi être coupée seule.
 
+L'APK `ORIGINE` relit les réglages de la version principale. Ses valeurs par défaut étant différentes (anglais, photos, micro de veille ouvert), `Engine.writeDefaults` écrit les nôtres dès le premier lancement. Tout nouveau défaut qui diffère de l'original doit y figurer.
+
+### Langue
+Seul le modèle Vosk français est embarqué : deux modèles alourdiraient l'APK de 40 Mo pour un usage nul. En anglais, les commandes hors ligne sont indisponibles et le réglage le dit. Les détails techniques du journal et du diagnostic sont en français dans le code : ils s'adressent au mainteneur, pas à l'utilisatrice.
+
 ### Journal
 Événements typés, pas de texte libre : clés, images et transcriptions sont exclues par construction. Persistant, borné, exportable par le partage Android.
 
-## Défauts connus du code actuel
+## Limites connues
 
-À corriger dans les lots indiqués par la roadmap.
-
-1. `Engine.deviceLost` désactive la veille et oublie l'intention.
-2. `TouchInput.standalone` abandonne après 3 essais jamais réinitialisés, et aussitôt sur une pause (simple appui).
-3. Le bip de départ est joué au geste, pas quand Gemini est prêt. Les erreurs Live sont seulement affichées.
-4. Le wake lock couvre toute la veille, puis expire au bout de 3 h sans renouvellement.
-5. `ensureWearables` marque le SDK prêt avant le résultat de l'initialisation ; aucun nouvel essai.
-6. `startForegroundService` suivi aussitôt de `stopService` peut faire planter l'application.
-7. Aucune gestion d'un appel entrant ni du focus audio.
-8. Commande vocale de veille activée par défaut : micro ouvert en permanence.
-9. Dix échanges de texte conservés (chiffrés) par défaut en mode standard.
-10. L'APK publié est un build debug, signé par une clé jetable tant que les secrets manquent.
-11. Actions GitHub non figées par SHA ; empreinte de la distribution Gradle non vérifiée.
+- Rien n'a encore tourné sur le POCO ni avec les lunettes : voir [TESTING.md](TESTING.md).
+- Lunettes éteintes ou pliées : aucune annonce « déconnectées », car elles ne peuvent plus parler. L'écran et la notification l'indiquent.
+- Une conversation par WhatsApp n'est pas un appel téléphonique pour Android. Elle est détectée par la perte du son, moins sûrement.
+- Une exécution de la CI sans certificat signe chaque APK avec une clé jetable différente : il faut désinstaller pour passer de l'un à l'autre.
+- `Engine.kt` reste long. N'en extraire que ce qui doit être testé.
 
 ## Conventions
 

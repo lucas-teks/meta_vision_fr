@@ -6,7 +6,7 @@ Android n'installe une mise à jour que si elle est signée par la **même clé*
 
 > **Étape facultative pour tester.** Sans certificat, tout fonctionne, mais chaque nouvel APK impose de désinstaller le précédent et de tout ressaisir. Il devient utile avant la visite.
 >
-> La release `v1.0.1` porte le même identifiant que Tupo Vision avec une autre clé : Android la refuse là où Tupo Vision est installé. Ne pas désinstaller Tupo Vision pour l'essayer.
+> L'ancienne release `v1.0.1` porte le même identifiant que Tupo Vision avec une autre clé : Android la refuse là où Tupo Vision est installé. Ne pas désinstaller Tupo Vision pour l'essayer.
 
 La clé est générée une seule fois. **Si elle est perdue, plus aucune mise à jour n'est possible sans désinstallation.** Si elle fuit, n'importe qui peut fabriquer une fausse mise à jour.
 
@@ -76,7 +76,7 @@ Le dossier `~/Signature-MVFR` peut être supprimé une fois les deux sauvegardes
 
 ### Ce qui a été vérifié
 
-Les étapes 1 à 4 et 7 ont été exécutées le 1er janvier 2027 sur ce Mac (OpenSSL 4.1.0, fish 4.9.3) avec une clé jetable, détruite ensuite : alias, correspondance entre clé et certificat, refus d'un mauvais mot de passe, encodage Base64 aller-retour. **Non vérifié** : l'envoi à GitHub et la signature réelle d'un APK, qui le seront à la première compilation du lot A.
+Les étapes 1 à 4 et 7 ont été exécutées le 1er janvier 2027 sur ce Mac (OpenSSL 4.1.0, fish 4.9.3) avec une clé jetable, détruite ensuite : alias, correspondance entre clé et certificat, refus d'un mauvais mot de passe, encodage Base64 aller-retour. **Non vérifié** : l'envoi à GitHub et la signature réelle d'un APK avec cette clé. La première compilation suivante le dira : le nom du fichier ne doit plus porter `CLE-JETABLE`.
 
 ### Protection des secrets en CI
 
@@ -87,7 +87,7 @@ Les étapes 1 à 4 et 7 ont été exécutées le 1er janvier 2027 sur ce Mac (Op
 - Sur `main`, la compilation **échoue** si l'empreinte de l'APK diffère de `SIGNING_CERT_SHA256`. Une clé jetable ne peut donc plus être publiée par accident.
 - Sans secrets, `dev/rc1` compile quand même, avec un nom de fichier portant `CLE-JETABLE`. Le développement n'est pas bloqué.
 
-*Ces quatre derniers points sont prévus au lot A. Aujourd'hui, seuls les deux premiers sont en place.*
+*Tous ces points sont en place dans [build.yml](../.github/workflows/build.yml).*
 
 ## Numéros de version
 
@@ -113,7 +113,12 @@ Le lancement est aussi possible depuis un téléphone : onglet **Actions** du d�
 
 ### Kit de visite
 
-Une exécution dédiée produit les quatre APK, avec des numéros croissants dans l'ordre où l'on pourrait en avoir besoin :
+Chaque release de `main` contient les quatre APK, avec des numéros croissants dans l'ordre où l'on pourrait en avoir besoin. Pour les obtenir sans release, et tester les mises à jour de l'un à l'autre sur un émulateur :
+
+```fish
+gh workflow run build.yml -R lucas-teks/meta_vision_fr --ref dev/rc1 -f kit=true
+```
+
 
 | Ordre | Fichier | Contenu | Quand l'installer |
 |---|---|---|---|
