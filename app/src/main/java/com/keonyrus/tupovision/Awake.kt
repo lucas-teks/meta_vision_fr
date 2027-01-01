@@ -3,6 +3,7 @@ package com.keonyrus.tupovision
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.PowerManager
+import android.os.SystemClock
 
 /**
  * Keeps the processor running only while something happens. Standby itself lets the phone sleep:
@@ -13,6 +14,7 @@ object Awake {
   private const val TALK_LIMIT_MS = 3L * 60L * 60L * 1000L
   private var talk: PowerManager.WakeLock? = null
   private var brief: PowerManager.WakeLock? = null
+  private var briefUntil = 0L
   private var standby: PowerManager.WakeLock? = null
 
   fun attach(context: Context) {
@@ -27,7 +29,13 @@ object Awake {
   fun talk(on: Boolean) { if (on) talk?.acquire(TALK_LIMIT_MS) else release(talk) }
 
   /** Enough for a reconnection or an announcement to finish with the screen off. */
-  fun brief(ms: Long) { brief?.acquire(ms) }
+  @Synchronized fun brief(ms: Long) {
+    // A new timed acquire replaces the previous timer, so a shorter one must not cut a longer one.
+    val until = SystemClock.elapsedRealtime() + ms
+    if (until <= briefUntil) return
+    briefUntil = until
+    brief?.acquire(ms)
+  }
 
   /** Optional fallback for phones that sleep through events. Uses noticeably more battery. */
   fun standby(on: Boolean) {

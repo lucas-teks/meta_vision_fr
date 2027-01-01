@@ -19,11 +19,14 @@ object LiveEnd {
   const val MAX_RETRIES = 3
   private fun has(reason: String, vararg words: String) = words.any { reason.contains(it, ignoreCase = true) }
 
-  fun decide(reason: String, wasReady: Boolean, retries: Int, basic: Boolean): Decision = when {
+  /** [resumed] is true when the connection tried to continue an earlier session, which can expire. */
+  fun decide(reason: String, wasReady: Boolean, retries: Int, basic: Boolean,
+      resumed: Boolean = false): Decision = when {
     has(reason, "429", "quota", "RESOURCE_EXHAUSTED", "rate limit") -> Decision(Next.OTHER_MODEL, Problem.QUOTA)
     has(reason, "HTTP 401", "HTTP 403", "API key", "API_KEY", "PERMISSION_DENIED", "unregistered callers") ->
       Decision(Next.FAIL, Problem.KEY)
     has(reason, "microphone") -> Decision(Next.FAIL, Problem.MICROPHONE)
+    resumed && !wasReady && retries < MAX_RETRIES -> Decision(Next.RETRY, Problem.SERVICE)
     has(reason, "HTTP 404", "not found", "not supported", "is not available") && !wasReady ->
       Decision(Next.OTHER_MODEL, Problem.MODEL)
     has(reason, "code 1008") -> if (wasReady) Decision(Next.FINISH, Problem.SERVICE)

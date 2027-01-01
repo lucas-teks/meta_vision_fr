@@ -186,6 +186,9 @@ object Engine {
   private const val WANTED = "standby_wanted"
   /** How long triggers may take to open before the announcement stops waiting for them. */
   private const val SETTLE_MS = 12_000L
+  private const val TAP_RECOVERY_MS = 180_000L
+  /** A connection that comes back later than this after a reset is a new one. */
+  private const val RESET_EPISODE_MS = 300_000L
   private const val START_BEAT_MS = 7_000L
   private const val START_LIMIT_MS = 49_000L
 
@@ -210,6 +213,9 @@ object Engine {
   private var watchJob: Job? = null
   private var refusals = 0
   private var resetUsed = false
+  private var resetAt = 0L
+  private var stuckTold = false
+  private var tapLostAt = 0L
   private var batteryTold = false
   private var startJob: Job? = null
   private var cleanup: Job? = null
@@ -247,6 +253,7 @@ object Engine {
   private var liveModel: String? = null
   private val liveTried = mutableSetOf<String>()
   private var liveTurnDone = true
+  private var liveStop: Job? = null
   private var lastVoice = 0L
   private var focus: AudioFocusRequest? = null
   private var listenJob: Job? = null
@@ -484,7 +491,10 @@ object Engine {
     Journal.add(if (link) Ev.LINK_UP else Ev.LINK_DOWN)
     if (link) {
       refusals = 0
-      Awake.brief(40_000)
+      stuckTold = false
+      tapLostAt = 0L
+      if (SystemClock.elapsedRealtime() - resetAt > RESET_EPISODE_MS) resetUsed = false
+      Awake.brief(60_000)
     } else {
       update { it.copy(glasses = it.glasses?.copy(link = "DISCONNECTED", worn = null)) }
     }
@@ -533,6 +543,8 @@ object Engine {
       update { it.copy(hasActiveDevice = false, glasses = null) }
       linkChanged()
       resetUsed = true
+      resetAt = SystemClock.elapsedRealtime()
+      Awake.brief(60_000)
       wearablesReady = false
       runCatching { Wearables.reset() }
       delay(800)
@@ -654,6 +666,7 @@ object Engine {
   fun setGlassesMic(value: Boolean) {
     update { it.copy(glassesMic = value) }
     prefs().edit().putBoolean("glasses_mic", value).apply()
+    if (_state.value.voiceControl) reopenTriggers()
   }
 
   fun setStreaming(value: Boolean) {
@@ -747,8 +760,10 @@ object Engine {
   }
 
   fun setLanguage(value: String) {
+    val before = OfflineCommands.speaks(_state.value.language)
     update { it.copy(language = value) }
     prefs().edit().putString("language", value).apply()
+    if (_state.value.voiceControl && before != OfflineCommands.speaks(value)) reopenTriggers()
   }
 
   fun setLiveMode(value: Boolean) {
@@ -786,6 +801,7 @@ object Engine {
   fun setTriggerPackage(value: String) {
     update { it.copy(triggerPackage = value) }
     prefs().edit().putString("trigger_package", value).apply()
+    setupMusic()
   }
 
   fun setLocalQuestions(value: Boolean) {
@@ -798,6 +814,7 @@ object Engine {
     if (_state.value.locked) return
     update { it.copy(phoneStandby = value) }
     prefs().edit().putBoolean("phone_standby", value).apply()
+    if (_state.value.voiceControl) reopenTriggers()
   }
 
   /** Changing a trigger during standby reopens them, so that it can be tried at once. */
@@ -1002,7 +1019,7 @@ object Engine {
       try {
         if (request != null && machine.link) {
           val status = Wearables.checkPermissionStatus(Permission.CAMERA).getOrNull()
-          if (status != PermissionStatus.Granted && request(Permission.CAMERA) != PermissionStatus.Granted) {
+          if (status != PermissionStatus.Granted && !askCamera(request)) {
             fail(Problem.CAMERA_ACCESS, "arm")
             return@launch
           }
@@ -1024,6 +1041,10 @@ object Engine {
     }
     armJob?.start()
   }
+
+  /** Bounded, because the answer is lost if Android recreates the screen behind Meta AI. */
+  private suspend fun askCamera(request: suspend (Permission) -> PermissionStatus): Boolean =
+      withTimeoutOrNull(180_000L) { request(Permission.CAMERA) } == PermissionStatus.Granted
 
   /** The only way to lose the wish to be on standby. */
   fun disarm() {
@@ -1155,6 +1176,13 @@ object Engine {
   }
 
   private fun tapReport(report: TouchInput.Report) {
+    val now = SystemClock.elapsedRealtime()
+    if (report.link == TouchInput.Link.ACTIVE) tapLostAt = 0L
+    else {
+      if (tapLostAt == 0L) tapLostAt = now
+      // Delays stop while the phone sleeps. Stay awake for the first tries, not for a lost cause.
+      if (now - tapLostAt < TAP_RECOVERY_MS) Awake.brief(45_000)
+    }
     val availability = when (report.link) {
       TouchInput.Link.WAITING -> Availability.WAITING
       TouchInput.Link.ACTIVE -> Availability.OPERATIONAL
@@ -1172,10 +1200,16 @@ object Engine {
       resetUsed = false
       return
     }
+    // Glasses lying on a table, or busy with a call, refuse a session without being stuck.
+    if (_state.value.glasses?.worn == false || phoneCall()) return
     refusals++
     if (refusals < 3 || _state.value.compatibility) return
     refusals = 0
-    if (!resetUsed) resetSdk() else if (machine.problem == null) fail(Problem.GLASSES_STUCK, "no session after reset")
+    if (!resetUsed) resetSdk()
+    else if (!stuckTold && machine.problem == null) {
+      stuckTold = true
+      fail(Problem.GLASSES_STUCK, "no session after reset")
+    }
   }
 
   private fun openMedia() {
@@ -1300,7 +1334,7 @@ object Engine {
       } catch (e: Exception) {
         checked(check, false, e.message ?: e.javaClass.simpleName)
       } finally {
-        AudioRouter.disable(app)
+        if (alone) AudioRouter.disable(app)
         update { it.copy(testing = null, sessionState = "—", cameraStatus = "Camera off") }
         if (alone && machine.armed && machine.link && machine.talk == Talk.NONE) openTriggers()
       }
@@ -1334,6 +1368,10 @@ object Engine {
       return true
     }
     if (trigger.handsFree && !machine.armed) return false
+    if (phoneCall()) {
+      Journal.add(Ev.CALL, "départ refusé, $trigger")
+      return false
+    }
     val problem = missing() ?: if (!wearablesReady || !machine.link) Problem.GLASSES else null
     if (problem != null) {
       fail(problem, "start refused, $trigger")
@@ -1402,6 +1440,11 @@ object Engine {
       }
     }, null)
   }
+
+  private fun phoneCall(): Boolean =
+      app.getSystemService(AudioManager::class.java).mode.let {
+        it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL
+      }
 
   /** A phone call always wins. Standby stays on for afterwards. */
   private fun interrupted(cause: String) {
@@ -1477,6 +1520,7 @@ object Engine {
 
   /** Whether this conversation received video, to tell a lost camera from glasses that never answered. */
   private var feedSeen = false
+  private var feedSince = 0L
 
   private suspend fun begin(requestPermission: (suspend (Permission) -> PermissionStatus)?) {
     feedSeen = false
@@ -1487,7 +1531,7 @@ object Engine {
     if (!granted && requestPermission != null) {
       askingPermission = true
       try {
-        granted = requestPermission(Permission.CAMERA) == PermissionStatus.Granted
+        granted = askCamera(requestPermission)
       } finally {
         askingPermission = false
       }
@@ -1516,6 +1560,7 @@ object Engine {
         if (sources.isNotEmpty()) TouchInput.attach(session, sources, ::tapReport) { gesture(it) }
       }) {
         feedSeen = true
+        feedSince = SystemClock.elapsedRealtime()
         if (_state.value.geminiLive) startLive() else startVoice()
       }
     } else {
@@ -1531,6 +1576,8 @@ object Engine {
     voiceActive = false
     liveTimer?.cancel()
     liveTimer = null
+    liveStop?.cancel()
+    liveStop = null
     live?.stop()
     live = null
     liveAttempt = 0
@@ -1538,6 +1585,10 @@ object Engine {
     liveModel = null
     liveBasic = false
     liveTried.clear()
+    // A low rate here means that the microphone starves the video on the shared Bluetooth link.
+    if (feedSeen) feed?.let {
+      Journal.add(Ev.CAMERA, "${it.count} images en ${(SystemClock.elapsedRealtime() - feedSince) / 1000} s, ${it.info}")
+    }
     feed = null
     arbiter.changed(SystemClock.elapsedRealtime())
     retire(startJob, turnJob, listenJob, photoTouch, stopListener, silenceJob, patienceJob)
@@ -2007,6 +2058,8 @@ object Engine {
     silenceJob = scope.launch {
       while (true) {
         delay(10_000)
+        // A long reading is not silence.
+        if (_state.value.phase == Phase.SPEAKING) lastVoice = SystemClock.elapsedRealtime()
         val limit = _state.value.silenceMinutes * 60_000L
         if (limit > 0 && SystemClock.elapsedRealtime() - lastVoice > limit) {
           Journal.add(Ev.GEMINI, "silence")
@@ -2080,10 +2133,11 @@ object Engine {
     override fun onUserText(delta: String) = onMain {
       lastVoice = SystemClock.elapsedRealtime()
       val heard = if (liveTurnDone) delta else _state.value.question + delta
-      if (Commands.parse(heard).action == Commands.Action.STOP ||
-          Commands.parse(delta).action == Commands.Action.STOP) {
-        gesture(Trigger.VOICE, want = false)
-        return@onMain
+      liveStop?.cancel()
+      if (Commands.endsWithStop(heard)) liveStop = scope.launch {
+        // The sentence may go on: "arrête la conversation" can become something else.
+        delay(800)
+        if (live === owner) gesture(Trigger.VOICE, want = false)
       }
       update { it.copy(question = heard, answer = if (liveTurnDone) "" else it.answer) }
       liveTurnDone = false
@@ -2126,7 +2180,7 @@ object Engine {
       live = null
       owner.stop()
       val key = SecureStore.get(app, GEMINI_KEY) ?: return@onMain fail(Problem.NO_KEY)
-      val decision = LiveEnd.decide(reason, wasReady, liveAttempt, liveBasic)
+      val decision = LiveEnd.decide(reason, wasReady, liveAttempt, liveBasic, liveHandle != null)
       Journal.add(Ev.GEMINI, "fermeture $reason, ${decision.next}")
       fun again(waitMs: Long) {
         update { it.copy(phase = Phase.CONNECTING, requestStatus = "Reconnecting Gemini Live") }

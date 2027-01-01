@@ -94,12 +94,14 @@ class Signals(private val context: Context, private val scope: CoroutineScope) {
   private fun tone(notes: List<Int>, target: Output) {
     val rate = 24_000
     val each = rate * 140 / 1000
-    val samples = ShortArray(each * notes.size)
+    // Bluetooth swallows the first instant of a sound, so begin with silence.
+    val lead = rate * 180 / 1000
+    val samples = ShortArray(lead + each * notes.size)
     notes.forEachIndexed { index, note ->
       for (i in 0 until each) {
         // Fade both ends of a note to avoid clicks.
         val level = min(1f, min(i, each - i) / (rate * 0.012f)) * 0.55f
-        samples[index * each + i] = (sin(2 * PI * note * i / rate) * level * Short.MAX_VALUE).toInt().toShort()
+        samples[lead + index * each + i] = (sin(2 * PI * note * i / rate) * level * Short.MAX_VALUE).toInt().toShort()
       }
     }
     val track = AudioTrack.Builder()
@@ -116,7 +118,10 @@ class Signals(private val context: Context, private val scope: CoroutineScope) {
     try {
       track.write(samples, 0, samples.size)
       track.play()
-      Thread.sleep(140L * notes.size + 120L)
+      // A Bluetooth output can take a second to wake up. Releasing too early would lose the sound.
+      val limit = System.nanoTime() + 3_000_000_000L
+      while (track.playbackHeadPosition < samples.size && System.nanoTime() < limit) Thread.sleep(20)
+      Thread.sleep(200)
     } finally {
       track.release()
     }

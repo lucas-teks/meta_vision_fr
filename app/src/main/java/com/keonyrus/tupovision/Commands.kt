@@ -81,6 +81,14 @@ object Commands {
     return Request(Action.QUESTION, heard)
   }
 
+  /**
+   * For a live transcript, which grows by fragments: only its last sentence, once complete, can be
+   * an order. "Comment arrêter la conversation poliment" contains one without being one.
+   */
+  fun endsWithStop(transcript: String): Boolean =
+      transcript.split('.', '!', '?', '…').lastOrNull { it.isNotBlank() }
+          ?.let { RemoteControl.command(it) == RemoteControl.Command.STOP } ?: false
+
   // Android may omit confidence entirely. Low scores discard ordinary noise without a review prompt.
   fun spoken(text: String, wakeWord: String, confidence: Float?): Request {
     val request = parse(text, wakeWord)

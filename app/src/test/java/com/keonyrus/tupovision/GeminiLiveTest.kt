@@ -85,4 +85,11 @@ class GeminiLiveTest {
     assertEquals(R.string.hint_hold, of(Trigger.MUSIC to Availability.OPERATIONAL))
     assertEquals(R.string.hint_voice, of(Trigger.VOICE to Availability.OPERATIONAL, Trigger.TAP to Availability.WAITING))
   }
+
+  @Test fun expiredSessionStartsAfreshBeforeBlamingTheModel() {
+    val reason = "code 1008: session not found"
+    assertEquals(Next.RETRY, LiveEnd.decide(reason, false, 0, false, resumed = true).next)
+    assertEquals(Next.OTHER_MODEL, LiveEnd.decide(reason, false, 1, false, resumed = false).next)
+    assertEquals(Next.FAIL, LiveEnd.decide("HTTP 403 Forbidden", false, 0, false, resumed = true).next)
+  }
 }

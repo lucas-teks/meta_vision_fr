@@ -123,4 +123,14 @@ class RemoteControlTest {
       assertEquals(it, Commands.Action.QUESTION, Commands.parse(it).action)
     }
   }
+
+  @Test fun liveTranscriptStopsOnlyOnACompleteLastSentence() {
+    listOf("Arrête la conversation", "Merci. Arrête la conversation.", "D’accord ! Stop la conversation").forEach {
+      assertTrue(it, Commands.endsWithStop(it))
+    }
+    listOf("", "Comment arrêter la conversation", "Arrête la conversation demain",
+        "J’ai fini la conversation avec ma fille", "Arrête la conversation. Non, continue.").forEach {
+      assertFalse(it, Commands.endsWithStop(it))
+    }
+  }
 }

@@ -292,8 +292,9 @@ object MediaWatch {
         Engine.log("Music ignored · the phone is in use")
         return
       }
-      val wasRunning = Engine.state.value.running
-      tryPlayback(id, active, wasRunning, 0)
+      // Spotify takes the sound before it reports playing, which may already have ended the talk.
+      val wasTalking = Engine.state.value.let { it.running || it.stage == Stage.STOPPING }
+      tryPlayback(id, active, wasTalking, 0)
     }
   }
 
@@ -303,10 +304,10 @@ object MediaWatch {
         app.getSystemService(KeyguardManager::class.java).isKeyguardLocked
   }
 
-  private fun tryPlayback(id: Int, controller: MediaController, wasRunning: Boolean, attempt: Int) {
+  private fun tryPlayback(id: Int, controller: MediaController, wasTalking: Boolean, attempt: Int) {
     val app = context ?: return
     if (id != candidate || !allowedScreen() || !Engine.musicEnabled() ||
-        wasRunning != Engine.state.value.running || controller.sessionToken !in watched) return
+        (!wasTalking && Engine.state.value.running) || controller.sessionToken !in watched) return
     if (controller.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
       Engine.musicProblem(Why.AUDIO_ROUTE)
       return
@@ -315,11 +316,12 @@ object MediaWatch {
         controller.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL ||
         !correctRoute(app)) {
       // Bluetooth routing and Spotify's local playback flag can settle after PLAYING arrives.
-      if (attempt < 15) handler.postDelayed({ tryPlayback(id, controller, wasRunning, attempt + 1) }, 200)
+      if (attempt < 15) handler.postDelayed({ tryPlayback(id, controller, wasTalking, attempt + 1) }, 200)
       else Engine.musicProblem(Why.AUDIO_ROUTE)
       return
     }
-    if (!Engine.gesture(Trigger.MUSIC, want = !wasRunning)) return
+    Engine.gesture(Trigger.MUSIC, want = !wasTalking)
+    // The gesture only meant the assistant, even when it came too early to count.
     runCatching { controller.transportControls.pause() }
   }
 }

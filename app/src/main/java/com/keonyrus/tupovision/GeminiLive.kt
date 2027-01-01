@@ -118,6 +118,8 @@ class GeminiLive(
       OkHttpClient.Builder()
           .connectTimeout(15, TimeUnit.SECONDS)
           .readTimeout(0, TimeUnit.MILLISECONDS)
+          // Otherwise a Wi-Fi network without Internet looks like an assistant that never answers.
+          .pingInterval(20, TimeUnit.SECONDS)
           .build()
     }
   }
@@ -127,7 +129,8 @@ class GeminiLive(
   @Volatile private var stopped = false
   @Volatile private var closedReported = false
 
-  private val voiceQueue = LinkedBlockingQueue<ByteArray>(500)
+  // Speech arrives faster than it plays. A full queue would drop parts of a long reading.
+  private val voiceQueue = LinkedBlockingQueue<ByteArray>(15_000)
   @Volatile private var track: AudioTrack? = null
   @Volatile private var speaking = false
   // Bumped on every interruption so the player drops the chunk it is in the middle of.
