@@ -1,0 +1,185 @@
+# Tests
+
+## Les quatre statuts
+
+Ils ne se déduisent jamais l'un de l'autre.
+
+| Statut | Signifie | Preuve exigée |
+|---|---|---|
+| **Implémenté** | Le code existe | Commit |
+| **Compilé** | La CI a produit un APK | Numéro d'exécution |
+| **Tests auto** | Des tests couvrent ce comportement et passent | Nom du test, numéro d'exécution |
+| **Validé matériel** | Constaté sur un appareil réel | Date, `versionCode`, appareil, versions Meta AI et firmware |
+
+Valeurs : `oui`, `partiel`, `non`, `—` (sans objet). Une validation matérielle précise toujours **POCO** ou **lunettes**. Une simulation réussie n'est pas une validation sur lunettes.
+
+## État au 1er janvier 2027
+
+Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vision_fr/actions/runs/53212476803), commit `3996896`. « Émulateur » renvoie à la série E : l'application s'exécute réellement, mais avec des lunettes simulées et un faux serveur Gemini.
+
+| Fonction | Implémenté | Compilé | Tests auto | Émulateur | Validé matériel |
+|---|---|---|---|---|---|
+| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | non |
+| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | non |
+| Double-tap Meta Inputs | oui | oui | non | oui | non |
+| Touche média « Suivant » | oui | oui | partiel | non | non |
+| Raccourci Spotify | oui | oui | partiel, détection de lecture | non | non |
+| Bouton de capture | oui | oui | non | non | non |
+| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | non |
+| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | non |
+| Repli de modèle, quota, clé, réseau | oui | oui | oui, `GeminiLiveTest` | non | non |
+| Gemini standard, erreurs et reprises | oui | oui | oui, HTTP simulé | non | non |
+| Photo autonome, courte vidéo | oui | oui | partiel | non | non |
+| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | non |
+| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | non |
+| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | non |
+| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | non |
+| Appel entrant, perte du son | oui | oui | non | non | non |
+| Écran quotidien, réglages, diagnostic | oui | oui | non | oui, captures relues | non |
+| Journal sans secret | oui | oui | oui | oui | non |
+| Mises à jour entre les quatre APK | oui | oui | — | oui, signées avec une clé de test commune | non |
+| Signature permanente | oui, secrets absents | clé jetable | — | — | non |
+| Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
+
+**Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
+
+## Trois niveaux de test
+
+1. **Automatique (A, E)** : JVM et émulateur, dans la CI, à chaque push.
+2. **POCO sans lunettes (P, U)** : APK Simulation et casque Bluetooth, ou APK release.
+3. **Lunettes (L)** : session unique, pendant la visite.
+
+---
+
+## A — Tests automatiques sur JVM
+
+| N° | Sujet | Où |
+|---|---|---|
+| A1 | Transitions de la machine à états, événements inattendus compris | `StandbyTest` |
+| A2 | Déconnexion pendant chaque état, retour, aucune conversation relancée | `StandbyTest` |
+| A3 | Doublons entre canaux, appui pendant un démarrage ou un arrêt, arrêt manuel toujours accepté | `TriggersTest` |
+| A4 | Annonce selon la disponibilité réelle ; panne d'un déclencheur sans effet sur les autres | `TriggersTest` |
+| A5 | Journal sans clé, jeton, adresse ni numéro | `TriggersTest` |
+| A6 | Commandes françaises : accents, apostrophes, politesse, négations rejetées | `RemoteControlTest` |
+| A7 | Fin d'une connexion Live : quota, clé, modèle retiré, `1008`, réseau | `GeminiLiveTest` |
+| A8 | Gemini standard : 400, 401, 403, 429, 503, réponse illisible | `ConversationTest` |
+| A9 | APK : identifiant, schéma de retour, `versionCode`, empreinte, absence de MockDeviceKit | étape « Verify » de la CI |
+
+**Non couvert** : l'enchaînement réel des coroutines de `Engine.kt`. La série E l'exerce, sans en prouver toutes les combinaisons.
+
+## E — Émulateur, dans la CI
+
+Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetooth ni son.
+
+| N° | Scénario | Attendu |
+|---|---|---|
+| E1 | Installation, clé saisie, veille activée | Lunettes simulées connectées, double-tap opérationnel, annonce, service au premier plan |
+| E2 | Double-tap, conversation, double-tap | Images et son envoyés au serveur, arrêt, veille rétablie |
+| E3 | Étui pendant une conversation, puis retour | Arrêt, service conservé, gestes rétablis, aucune conversation relancée |
+| E4 | Écran éteint : départ, puis appui simple | Départ, arrêt |
+| E5 | Processus tué | Invitation à réactiver ; rouvrir l'application suffit |
+| E6 | Redémarrage | Invitation, rien ne tourne, un appui sur la notification rétablit tout |
+| E7 | Les quatre APK installés l'un sur l'autre ([updates.py](tools/smoke/updates.py)) | Clé, réglages et veille voulue conservés ; numéro inférieur refusé |
+
+---
+
+## P — POCO sans lunettes
+
+**Préparation**
+1. Sur le POCO, ouvrir la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et installer `MVFR-SIMULATION-….apk`. Android demande d'autoriser l'installation depuis le navigateur.
+2. Ouvrir **Assistant SIMULATION**, toucher **Autoriser**, saisir la clé Gemini. Meta AI et les lunettes ne sont pas nécessaires.
+3. Installer la voix française de synthèse, associer un casque Bluetooth.
+4. Les gestes simulés sont en bas des **Réglages avancés** (appui maintenu depuis l'écran quotidien), avec un délai de 10 s pour verrouiller l'écran.
+5. À la fin, **Diagnostic > Partager le journal** et joindre le fichier au compte rendu.
+
+Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie coupure Bluetooth. Ce que la simulation remplace : caméra (celle du téléphone), port, pliage, double-tap, bouton de capture. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
+
+| N° | Scénario | Étapes | Attendu | Signal attendu | Résultat |
+|---|---|---|---|---|---|
+| P1 | Conversation Live | Parler au téléphone en filmant un objet | Réponse en français décrivant l'objet | Départ **après** la connexion | |
+| P2 | Conversations successives | 5 départs et arrêts | 5 succès | Départ et arrêt à chaque fois | |
+| P3 | Audio Bluetooth | Refaire P1 avec le casque | Micro et voix dans le casque ; le diagnostic le confirme | Dans le casque | |
+| P4 | Double-tap simulé | Panneau Simulation, puis touche « Suivant » du casque | Départ, puis arrêt | Départ, arrêt | |
+| P5 | Double canal | Les deux gestes presque ensemble | Un seul départ | Un seul | |
+| P6 | Commandes vocales | Activer Vosk, démarrer et arrêter à la voix, puis parler normalement 2 min | Commandes reconnues, aucun départ involontaire | Départ, arrêt | |
+| P7 | Notification | Chaque action, application fermée | L'état suit en moins de 2 s | Selon l'état | |
+| P8 | Écran verrouillé | Verrouiller, attendre 10 min, démarrer, parler, arrêter | Identique à P1 | Départ, arrêt | |
+| P9 | Étui court | Plier 30 s, déplier | Attente, puis prêt | « Lunettes prêtes » | |
+| P10 | Étui moyen | Plier 30 min, téléphone verrouillé | Idem | « Lunettes prêtes » | |
+| P11 | Étui long | Plier toute une nuit | Idem, ou notification de réactivation fonctionnelle | « Lunettes prêtes » | |
+| P12 | Coupure en conversation | Plier pendant une réponse, déplier | Arrêt ; pas de reprise seule | « Lunettes prêtes » au retour | |
+| P13 | Aucun geste disponible | Désactiver tous les déclencheurs | Pas de « Lunettes prêtes » ; le bouton fonctionne | « Utilisez le bouton du téléphone » | |
+| P14 | Redémarrage | Veille active, redémarrer, déverrouiller | Notification ; un appui rétablit la veille | — | |
+| P15 | Perte réseau | Mode avion pendant une conversation, puis rétablir | Arrêt annoncé, veille conservée | Message réseau | |
+| P16 | Clé refusée | Saisir une clé fausse, démarrer | Message distinct, pas de boucle | « La clé Gemini est refusée » | |
+| P17 | Appel entrant | Recevoir un appel pendant une conversation | Conversation arrêtée, appel normal, veille conservée | — | |
+| P18 | Service tué | Balayer l'application ; puis forcer l'arrêt | Reprise, ou un appui suffit ; raison visible dans le journal | — | |
+| P19 | Rien hors conversation | Veille 10 min, Vosk désactivé | Pas de voyant micro ni caméra d'Android | — | |
+| P20 | Accessibilité | Grande police, TalkBack | Tout est lisible et utilisable | — | |
+| P21 | Journal | Partager après P1 à P18, relire | Utile, sans clé, phrase prononcée ni image | — | |
+| P22 | Batterie | Veille 8 h, lunettes simulées absentes | Consommation notée | — | |
+
+Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
+
+**Ordre conseillé, 45 min** : P1, P3, P4, P7, P8, P9, P12, P14, P17, P18, puis laisser P11 et P22 tourner la nuit.
+
+---
+
+## U — Installation et mises à jour (POCO, APK release signés)
+
+| N° | Scénario | Attendu | Résultat |
+|---|---|---|---|
+| U1 | Première installation | Défauts français corrects, permissions demandées une à une | |
+| U2 | Mise à jour vers une version plus récente | Clé Gemini, réglages et veille voulue conservés | |
+| U3 | Principale → Alternative SDK | Installée par-dessus ; données conservées | |
+| U4 | Alternative SDK → Origine | Idem ; l'application s'ouvre et ses anciens réglages sont justes | |
+| U5 | Origine → Retour principale | Les réglages français sont retrouvés | |
+| U6 | Réinstaller un numéro inférieur | Refus d'Android, sans perte | |
+| U7 | Simulation à côté de la principale | Deux applications distinctes, réglages séparés | |
+| U8 | Principale à côté de Tupo Vision | Les deux s'ouvrent ; réglages de Tupo Vision intacts | |
+
+L'enregistrement auprès de Meta après une mise à jour n'est pas documenté : il se contrôle en L12.
+
+---
+
+## L — Session finale avec les lunettes
+
+L'ordre est celui de [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md) : d'abord ce qui bloque le reste.
+
+**Relevé préalable** — Date : … · `versionCode` : … · Android et HyperOS : … · Meta AI : … · Firmware : … · Modèle exact : …
+
+| N° | Scénario | Attendu | En cas d'échec | Résultat |
+|---|---|---|---|---|
+| L0 | Tupo Vision, avant toute modification | Fonctionne comme d'habitude ; fonctions essayées notées | Ne rien installer, diagnostiquer d'abord | |
+| L1 | Liaison de notre application | Retour dans **notre** application, lunettes connectées | Guide, étape 3 | |
+| L2 | Flux vidéo seul | Images récentes, résolution affichée | APK Alternative SDK | |
+| L3 | Photo seule | Image nette d'un texte | Instantané, puis vidéo | |
+| L4 | Micro des lunettes seul | Niveau sonore visible, micro identifié | Micro du téléphone | |
+| L5 | Conversation Live complète | Réponse juste en français ; vidéo toujours fraîche avec le micro actif | Micro du téléphone, APK Alternative SDK | |
+| L6 | **Double-tap Meta** | Événement visible dans le diagnostic | L7 | |
+| L7 | Double-tap par touche média | Idem | L8 | |
+| L8 | Appui long Spotify | Départ et arrêt | L9 | |
+| L9 | Bouton de capture | Événement reçu ; effet sur la photo native noté | Notification | |
+| L10 | Simple appui involontaire | Aucun départ ; le double-tap fonctionne ensuite | Relancer la veille | |
+| L11 | 5 conversations successives, téléphone verrouillé en poche | 5 succès, signaux entendus | Diagnostic, journal | |
+| L12 | Mise à jour de l'application | Enregistrement Meta conservé | Enregistrer de nouveau | |
+| L13 | Étui 30 s | « Lunettes prêtes », geste fonctionnel | Notification | |
+| L14 | Étui 30 min | Idem | Notification | |
+| L15 | Retirer, poser, remettre, sans étui | Geste fonctionnel | Désactiver la détection du port dans Meta AI, étui, puis notification | |
+| L16 | LED de capture | Éteinte en veille, allumée en conversation, éteinte après l'arrêt | **Bloquant** | |
+| L17 | Appel téléphonique réel | Appel normal, puis geste fonctionnel | Notification | |
+| L18 | Redémarrage du téléphone | Notification, un appui, geste fonctionnel | Ouvrir l'application | |
+| L19 | Étui plusieurs heures | À contrôler à distance avec l'utilisatrice | Notification | |
+| L20 | Retour à Tupo Vision, puis à notre application | Une nouvelle liaison suffit dans les deux sens ; durée notée | Garder l'application qui fonctionne | |
+
+L16 est le seul test dont l'échec interdit de laisser l'application en service.
+
+### Spécifique Gen 2
+
+Noter même en cas de succès, car ces points ne sont pas documentés par Meta :
+- le canal qui reçoit réellement le double-tap ;
+- le délai entre l'ouverture des branches et la connexion ;
+- la fréquence d'image avant et après l'ouverture du micro ;
+- la présence du réglage Spotify dans Meta AI.
+
+**Après chaque mise à jour du firmware ou de Meta AI** : refaire L1, L5, L6 et L13.

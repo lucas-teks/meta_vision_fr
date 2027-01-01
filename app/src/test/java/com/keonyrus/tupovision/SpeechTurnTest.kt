@@ -51,7 +51,7 @@ class SpeechTurnTest {
   @Test fun disconnectedSpeechCannotLoopForever() {
     val r = SpeechRecovery()
     r.begin(false)
-    assertEquals(SpeechRecovery.Next.LOCAL_ENGLISH, r.disconnected(true, true))
+    assertEquals(SpeechRecovery.Next.LOCAL, r.disconnected(true, true))
     assertEquals(SpeechRecovery.Next.ANDROID_DEVICE, r.disconnected(true, true))
     assertEquals(SpeechRecovery.Next.RECONNECT, r.disconnected(true, true))
     repeat(5) { assertEquals(SpeechRecovery.Next.END, r.disconnected(true, true)) }

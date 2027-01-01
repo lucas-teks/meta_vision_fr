@@ -208,15 +208,26 @@ object AudioRouter {
   val isRouted: Boolean
     get() = routed
 
+  /** True while call audio really goes through the glasses, not only through call mode. */
+  val onGlasses: Boolean
+    get() = routed && onHeadset
+
   /**
    * Call-style audio for a live two-way conversation. Uses the glasses when [preferHeadset] is set
-   * and they are connected, otherwise the phone's own microphone and loudspeaker. Call mode is
-   * what switches on Android's echo cancellation, so it is set in both cases. Returns true when
-   * the glasses carry the audio.
+   * and they are connected, otherwise the phone's own microphone, with the voice still in the
+   * glasses if they play music audio, or on the phone's loudspeaker. Call mode is what switches on
+   * echo cancellation, which two separate devices do not need. Returns true when the glasses carry
+   * both directions.
    */
   suspend fun enableCall(context: Context, preferHeadset: Boolean): Boolean {
     if (preferHeadset && enable(context)) return true
     if (routed) disable(context)
+    // With the phone microphone, answers still belong in the glasses. Ordinary media sound goes
+    // there, while call mode would send it to the phone. Music audio returns a little after a call.
+    if (MediaWatch.bluetoothOutputs(context).isNotEmpty() && withTimeoutOrNull(2_500L) {
+          while (!MediaWatch.glassesOutput(context)) delay(100)
+          true
+        } == true) return false
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     previousMode = audio.mode
     routed = true
@@ -230,6 +241,9 @@ object AudioRouter {
     startKeepAlive()
     return false
   }
+
+  fun bluetooth(device: AudioDeviceInfo?): Boolean =
+      device?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || device?.type == AudioDeviceInfo.TYPE_BLE_HEADSET
 
   /** The glasses microphone as a recording device, or null when audio is on the phone. */
   fun inputDevice(context: Context): AudioDeviceInfo? {
@@ -261,7 +275,7 @@ object AudioRouter {
                     it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
               }.let { devices ->
                 // Prefer the glasses over an unrelated headset or car audio device.
-                devices.firstOrNull { RemoteControl.glassesName(it.productName.toString()) }
+                devices.firstOrNull { RemoteControl.isGlasses(it.productName.toString()) }
                     ?: devices.singleOrNull()
               }
             }

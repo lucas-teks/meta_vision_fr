@@ -9,6 +9,7 @@ import com.meta.wearable.dat.inputs.removeInputs
 import com.meta.wearable.dat.inputs.types.InputEvent
 import com.meta.wearable.dat.inputs.types.InputSource
 import com.meta.wearable.dat.inputs.types.InputsConfiguration
+import com.meta.wearable.dat.inputs.types.InputsError
 import com.meta.wearable.dat.inputs.types.InputsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -21,118 +22,138 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The input-only session never adds a camera. A running video uses its existing session instead. */
 object TouchInput {
-  const val UNAVAILABLE = "Direct touch unavailable"
+  enum class Link { WAITING, ACTIVE, FAILED }
 
-  private class SessionEnded : IllegalStateException("Input session stopped")
+  /** [noSession] is true when the glasses refused the session itself, not only the gestures. */
+  data class Report(val link: Link, val why: Why? = null, val noSession: Boolean = false)
 
-  suspend fun standalone(selector: DeviceSelector, status: (String) -> Unit, select: () -> Unit) {
-    repeat(3) { attempt ->
-      try {
-        inputSession(selector, status, select)
-        return
-      } catch (e: SessionEnded) {
-        if (attempt == 2 || !Engine.state.value.hasActiveDevice) {
-          status("$UNAVAILABLE · input session stopped")
-          Engine.log("Touch session stopped · Android key fallback requested")
-          return
-        }
-        Engine.log("Input session stopped · reopening controls, attempt ${attempt + 1}")
-        status("Reconnecting touch controls…")
-        delay(1200L * (attempt + 1))
+  private class Failure(val why: Why, message: String) : IllegalStateException(message)
+
+  private val denial = Regex("denied|unsupported|permission|not approved|not enabled", RegexOption.IGNORE_CASE)
+
+  /** Keeps trying for as long as the caller waits, with growing delays. [attempts] bounds it. */
+  suspend fun standalone(selector: DeviceSelector, sources: Set<InputSource>, attempts: Int,
+      report: (Report) -> Unit, pressed: (Trigger) -> Unit) {
+    val backoff = Backoff(listOf(1_200, 3_000, 8_000, 15_000, 30_000, 60_000, 120_000, 300_000))
+    report(Report(Link.WAITING))
+    while (true) {
+      val failure = try {
+        inputSession(selector, sources, {
+          if (it.link == Link.ACTIVE) backoff.reset()
+          report(it)
+        }, pressed)
+        Failure(Why.NOT_ACTIVE, "Touch input ended")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Failure) {
+        e
+      } catch (e: Exception) {
+        Failure(Why.NOT_ACTIVE, e.message ?: e.javaClass.simpleName)
       }
+      Journal.add(Ev.TRIGGER, "TAP ${failure.why} ${failure.message}")
+      Engine.log("Touch input: ${failure.message}")
+      report(Report(Link.FAILED, failure.why, failure.why == Why.NO_SESSION))
+      // Meta refuses gestures for this app or these glasses: only a new connection can change that.
+      if (failure.why == Why.DENIED || backoff.failures + 1 >= attempts) return
+      delay(backoff.next())
     }
   }
 
-  private suspend fun inputSession(selector: DeviceSelector, status: (String) -> Unit, select: () -> Unit) {
+  private suspend fun inputSession(selector: DeviceSelector, sources: Set<InputSource>,
+      report: (Report) -> Unit, pressed: (Trigger) -> Unit) {
+    var refusal = "Cannot open controls"
+    val session = Wearables.createSession(selector)
+        .onFailure { issue, _ -> refusal = issue.description }.getOrNull()
+        ?: throw Failure(Why.NO_SESSION, refusal)
     try {
-      val session = Wearables.createSession(selector).getOrNull() ?: error("Cannot open controls")
-      try {
-        session.start()
-        withTimeoutOrNull(12_000L) { session.state.first { it == DeviceSessionState.STARTED } }
-            ?: error("Touch connection timed out")
-        coroutineScope {
-          val monitor = launch {
-            val end = session.state.first { it == DeviceSessionState.STOPPED || it == DeviceSessionState.PAUSED }
-            if (end == DeviceSessionState.STOPPED) throw SessionEnded()
-            error("Glasses paused input")
-          }
-          try {
-            attach(session, status, select)
-          } finally {
-            monitor.cancel()
-          }
-        }
-      } finally {
-        withContext(NonCancellable) {
-          runCatching { session.stop() }
-          withTimeoutOrNull(2500L) { session.state.first { it == DeviceSessionState.STOPPED } }
-        }
-      }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: SessionEnded) {
-      throw e
-    } catch (e: Exception) {
-      Engine.log("Touch session: ${e.message}")
-      status("$UNAVAILABLE · ${e.message?.take(100)}")
-    }
-  }
-
-  // Meta may decline experimental Inputs. It must never abort the camera or the voice listener.
-  suspend fun attach(session: DeviceSession, status: (String) -> Unit, select: () -> Unit) {
-    repeat(2) { attempt ->
-      var failure: String? = null
-      observe(session, { if (it.startsWith(UNAVAILABLE)) failure = it else status(it) }, select)
-      val reason = failure ?: return
-      if (attempt == 1 || Regex("denied|unsupported|permission|not approved|not enabled", RegexOption.IGNORE_CASE).containsMatchIn(reason)) {
-        status(reason)
-        return
-      }
-      status("Retrying touch connection…")
-      delay(1100)
-    }
-  }
-
-  private suspend fun observe(session: DeviceSession, status: (String) -> Unit, select: () -> Unit) {
-    try {
-      var detail = "Meta did not grant touch input"
-      val inputs = session.addInputs(InputsConfiguration(
-          sources = setOf(InputSource.CAPTOUCH), consumeBack = false)).onFailure { issue, _ -> detail = issue.description }.getOrNull()
-          ?: error(detail)
-      try {
-        coroutineScope {
-          launch {
-            inputs.errors.collect { issue ->
-              if (issue != null) error(issue.description)
+      session.start()
+      withTimeoutOrNull(12_000L) { session.state.first { it == DeviceSessionState.STARTED } }
+          ?: throw Failure(Why.NO_SESSION, "Touch connection timed out")
+      coroutineScope {
+        launch {
+          session.state.collect { state ->
+            if (state == DeviceSessionState.STOPPED) throw Failure(Why.NOT_ACTIVE, "Input session stopped")
+            if (state == DeviceSessionState.PAUSED) {
+              // A single tap or taking the glasses off pauses the session. If nobody resumes it,
+              // gestures stay dead, so open a new one.
+              report(Report(Link.WAITING, Why.PAUSED))
+              withTimeoutOrNull(5_000L) { session.state.first { it != DeviceSessionState.PAUSED } }
+                  ?: throw Failure(Why.PAUSED, "Glasses paused input")
             }
           }
-          launch {
-            var wasActive = false
-            inputs.state.collect { state ->
-              if (state == InputsState.ACTIVE) {
-                wasActive = true
-                status("Double-tap ready")
-              } else if (wasActive && state == InputsState.INACTIVE) error("Input disconnected")
+        }
+        observe(session, sources, report, pressed)
+      }
+    } finally {
+      withContext(NonCancellable) {
+        runCatching { session.stop() }
+        withTimeoutOrNull(2500L) { session.state.first { it == DeviceSessionState.STOPPED } }
+      }
+    }
+  }
+
+  /** Meta may decline experimental Inputs. That must never abort the video it is attached to. */
+  suspend fun attach(session: DeviceSession, sources: Set<InputSource>,
+      report: (Report) -> Unit, pressed: (Trigger) -> Unit) {
+    val backoff = Backoff(listOf(1_100, 3_000, 8_000, 20_000, 60_000))
+    while (true) {
+      try {
+        observe(session, sources, { if (it.link == Link.ACTIVE) backoff.reset(); report(it) }, pressed)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val why = (e as? Failure)?.why ?: Why.NOT_ACTIVE
+        Journal.add(Ev.TRIGGER, "TAP $why ${e.message}")
+        report(Report(Link.FAILED, why))
+        if (why == Why.DENIED) return
+      }
+      delay(backoff.next())
+    }
+  }
+
+  private fun failure(detail: String) =
+      Failure(if (denial.containsMatchIn(detail)) Why.DENIED else Why.NOT_ACTIVE, detail)
+
+  private suspend fun observe(session: DeviceSession, sources: Set<InputSource>,
+      report: (Report) -> Unit, pressed: (Trigger) -> Unit) {
+    var detail = "Meta did not grant touch input"
+    val inputs = session.addInputs(InputsConfiguration(sources = sources, consumeBack = false))
+        .onFailure { issue, _ -> detail = issue.description }.getOrNull() ?: throw failure(detail)
+    try {
+      coroutineScope {
+        launch {
+          inputs.errors.collect { issue ->
+            if (issue == InputsError.PERMISSION_DENIED) throw Failure(Why.DENIED, issue.description)
+            if (issue != null) throw failure(issue.description)
+          }
+        }
+        launch {
+          var wasActive = false
+          inputs.state.collect { state ->
+            if (state == InputsState.ACTIVE) {
+              wasActive = true
+              report(Report(Link.ACTIVE))
+            } else if (wasActive && state == InputsState.INACTIVE) {
+              report(Report(Link.WAITING, Why.NOT_ACTIVE))
+              withTimeoutOrNull(6_000L) { inputs.state.first { it == InputsState.ACTIVE } }
+                  ?: throw Failure(Why.NOT_ACTIVE, "Input disconnected")
             }
           }
-          launch {
-            delay(9000)
-            if (inputs.state.value != InputsState.ACTIVE) error("Touch did not activate")
-          }
-          inputs.events.collect { event ->
-            if (inputs.state.value == InputsState.ACTIVE &&
-                event is InputEvent.Select && event.source == InputSource.CAPTOUCH) select()
-          }
-          error("Touch input ended")
         }
-      } finally {
-        withContext(NonCancellable) { runCatching { session.removeInputs() } }
+        launch {
+          withTimeoutOrNull(9_000L) { inputs.state.first { it == InputsState.ACTIVE } }
+              ?: throw Failure(Why.NOT_ACTIVE, "Touch did not activate")
+        }
+        inputs.events.collect { event ->
+          when {
+            event is InputEvent.Select && event.source == InputSource.CAPTOUCH -> pressed(Trigger.TAP)
+            event is InputEvent.Capture -> pressed(Trigger.CAPTURE)
+          }
+        }
+        throw Failure(Why.NOT_ACTIVE, "Touch input ended")
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Engine.log("Touch input: ${e.message}")
-      status("$UNAVAILABLE · ${e.message?.take(100)}")
+    } finally {
+      withContext(NonCancellable) { runCatching { session.removeInputs() } }
     }
   }
 }

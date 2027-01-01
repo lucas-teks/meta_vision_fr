@@ -13,6 +13,7 @@ import android.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -37,6 +38,8 @@ class GeminiLive(
     private val selectedModel: String,
     private val apiKey: String,
     private val instructions: String,
+    /** A tag such as fr-FR. It keeps the voice from drifting into another language. */
+    private val language: String,
     private val resumeHandle: String?,
     /** False sends only the fields every Live model accepts, as a fallback when setup is refused. */
     private val fullSetup: Boolean,
@@ -64,6 +67,9 @@ class GeminiLive(
 
     fun onFrameSent(jpeg: ByteArray)
 
+    /** Reported once, after two seconds of sound: where it comes from and how loud it was. */
+    fun onMicrophone(bluetooth: Boolean, peak: Int)
+
     fun onClosed(reason: String, wasReady: Boolean)
 
     fun onLog(message: String)
@@ -71,9 +77,35 @@ class GeminiLive(
 
   companion object {
     const val MODEL = "gemini-3.8-live"
+    /** Tried in this order when the account's own model list is not known. */
+    val KNOWN_MODELS = listOf(MODEL, "gemini-4-live", "gemini-live-1")
     private const val URL =
         "wss://generativelanguage.googleapis.com/ws/" +
             "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+
+    /** The first message. [full] adds what a model may refuse: language, transcripts, resumption. */
+    fun setupMessage(model: String, instructions: String, language: String, resumeHandle: String?,
+        full: Boolean): String {
+      val generation = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+      if (full && language.isNotBlank()) {
+        generation.put("speechConfig", JSONObject().put("languageCode", language))
+      }
+      val setup = JSONObject()
+          .put("model", "models/$model")
+          .put("generationConfig", generation)
+          .put("systemInstruction",
+              JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instructions))))
+      if (full) {
+        setup.put("inputAudioTranscription", JSONObject())
+            .put("outputAudioTranscription", JSONObject())
+            // Without compression a session with video ends after two minutes.
+            .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
+            .put("sessionResumption",
+                if (resumeHandle != null) JSONObject().put("handle", resumeHandle) else JSONObject())
+      }
+      return JSONObject().put("setup", setup).toString()
+    }
+
     private const val MIC_RATE = 16000
     private const val VOICE_RATE = 24000
     // 40 ms of 16-bit mono audio per message.
@@ -86,6 +118,8 @@ class GeminiLive(
       OkHttpClient.Builder()
           .connectTimeout(15, TimeUnit.SECONDS)
           .readTimeout(0, TimeUnit.MILLISECONDS)
+          // Otherwise a Wi-Fi network without Internet looks like an assistant that never answers.
+          .pingInterval(20, TimeUnit.SECONDS)
           .build()
     }
   }
@@ -95,7 +129,8 @@ class GeminiLive(
   @Volatile private var stopped = false
   @Volatile private var closedReported = false
 
-  private val voiceQueue = LinkedBlockingQueue<ByteArray>(500)
+  // Speech arrives faster than it plays. A full queue would drop parts of a long reading.
+  private val voiceQueue = LinkedBlockingQueue<ByteArray>(15_000)
   @Volatile private var track: AudioTrack? = null
   @Volatile private var speaking = false
   // Bumped on every interruption so the player drops the chunk it is in the middle of.
@@ -104,7 +139,7 @@ class GeminiLive(
   private val threads = CopyOnWriteArrayList<Thread>()
 
   fun start() {
-    val request = Request.Builder().url(URL).header("x-goog-api-key", apiKey).build()
+    val request = Request.Builder().url(Simulation.liveUrl ?: URL).header("x-goog-api-key", apiKey).build()
     socket = network.route(client).newWebSocket(request, listener)
     threads += thread("gemini-mic") { micLoop() }
     threads += thread("gemini-voice") { voiceLoop() }
@@ -146,7 +181,8 @@ class GeminiLive(
   private val listener =
       object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-          if (stopped) webSocket.cancel() else webSocket.send(setupMessage())
+          if (stopped) webSocket.cancel()
+          else webSocket.send(setupMessage(selectedModel, instructions, language, resumeHandle, fullSetup))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -183,32 +219,6 @@ class GeminiLive(
     voiceQueue.clear()
     threads.forEach { it.interrupt() }
     events.onClosed(reason.replace(apiKey, "[redacted]").take(180), wasReady)
-  }
-
-  private fun setupMessage(): String {
-    val setup =
-        JSONObject()
-            .put("model", "models/$selectedModel")
-            .put(
-                "generationConfig",
-                JSONObject().put("responseModalities", JSONArray().put("AUDIO")),
-            )
-            .put(
-                "systemInstruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instructions))),
-            )
-    if (fullSetup) {
-      setup
-          .put("inputAudioTranscription", JSONObject())
-          .put("outputAudioTranscription", JSONObject())
-          // Without compression a session with video ends after two minutes.
-          .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
-          .put(
-              "sessionResumption",
-              if (resumeHandle != null) JSONObject().put("handle", resumeHandle) else JSONObject(),
-          )
-    }
-    return JSONObject().put("setup", setup).toString()
   }
 
   private fun handle(text: String) {
@@ -287,6 +297,8 @@ class GeminiLive(
       val routedTo = record.routedDevice?.productName ?: "unknown"
       events.onLog("Microphone: $routedTo")
 
+      var peak = 0
+      var chunks = 0
       val chunk = ByteArray(MIC_CHUNK_BYTES)
       val silence = ByteArray(MIC_CHUNK_BYTES)
       val head = "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=$MIC_RATE\",\"data\":\""
@@ -294,6 +306,12 @@ class GeminiLive(
         val read = record.read(chunk, 0, chunk.size)
         if (read < 0) { reportClosed("Microphone disconnected"); break }
         if (read == 0 || !ready) continue
+        if (chunks < 50) {
+          for (i in 0 until read - 1 step 2) {
+            peak = maxOf(peak, abs((chunk[i + 1].toInt() shl 8) or (chunk[i].toInt() and 0xFF)))
+          }
+          if (++chunks == 50) events.onMicrophone(AudioRouter.bluetooth(record.routedDevice), peak)
+        }
         val muted = !bargeIn && speaking
         val payload = Base64.encodeToString(if (muted) silence else chunk, 0, read, Base64.NO_WRAP)
         socket?.send("$head$payload\"}}}")
