@@ -15,59 +15,82 @@ Valeurs : `oui`, `partiel`, `non`, `—` (sans objet). Une validation matériell
 
 ## État au 1er janvier 2027
 
-Référence : commit `c9f951f`, exécution CI n° 1 (53197524626), 41 tests sur 41 réussis.
+Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vision_fr/actions/runs/53212476803), commit `3996896`. « Émulateur » renvoie à la série E : l'application s'exécute réellement, mais avec des lunettes simulées et un faux serveur Gemini.
 
-| Fonction | Implémenté | Compilé | Tests auto | Validé matériel |
-|---|---|---|---|---|
-| Gemini Live, audio et vidéo | oui, consignes en anglais | n° 1 | non | non |
-| Gemini standard, erreurs et reprises | oui | n° 1 | oui, HTTP simulé | non |
-| Photo autonome, instantané | oui | n° 1 | partiel, instantané seulement | non |
-| Double-tap Meta Inputs | oui | n° 1 | non | non |
-| Touche média « Suivant » | oui | n° 1 | non | non |
-| Raccourci Spotify | oui | n° 1 | partiel, détection de lecture | non |
-| Anti-doublon | oui | n° 1 | oui | non |
-| Commandes vocales locales | oui, anglais | n° 1 | oui, analyse du texte seulement | non |
-| Commandes vocales françaises | non | — | — | — |
-| Veille | oui, perdue à la déconnexion | n° 1 | partiel | non |
-| Reconnexion après étui | non | — | — | — |
-| Notification interactive en français | non | — | — | — |
-| Reprise après redémarrage | non | — | — | — |
-| Mode simplifié, diagnostic | non | — | — | — |
-| Signature permanente | oui, secrets absents | n° 1, clé jetable | — | non |
-| Coexistence avec Tupo Vision | non | — | — | — |
+| Fonction | Implémenté | Compilé | Tests auto | Émulateur | Validé matériel |
+|---|---|---|---|---|---|
+| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | non |
+| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | non |
+| Double-tap Meta Inputs | oui | oui | non | oui | non |
+| Touche média « Suivant » | oui | oui | partiel | non | non |
+| Raccourci Spotify | oui | oui | partiel, détection de lecture | non | non |
+| Bouton de capture | oui | oui | non | non | non |
+| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | non |
+| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | non |
+| Repli de modèle, quota, clé, réseau | oui | oui | oui, `GeminiLiveTest` | non | non |
+| Gemini standard, erreurs et reprises | oui | oui | oui, HTTP simulé | non | non |
+| Photo autonome, courte vidéo | oui | oui | partiel | non | non |
+| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | non |
+| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | non |
+| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | non |
+| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | non |
+| Appel entrant, perte du son | oui | oui | non | non | non |
+| Écran quotidien, réglages, diagnostic | oui | oui | non | oui, captures relues | non |
+| Journal sans secret | oui | oui | oui | oui | non |
+| Mises à jour entre les quatre APK | oui | oui | — | oui, signées avec une clé de test commune | non |
+| Signature permanente | oui, secrets absents | clé jetable | — | — | non |
+| Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
 ## Trois niveaux de test
 
-1. **Automatique (A)** : JVM, dans la CI, à chaque push.
+1. **Automatique (A, E)** : JVM et émulateur, dans la CI, à chaque push.
 2. **POCO sans lunettes (P, U)** : APK Simulation et casque Bluetooth, ou APK release.
 3. **Lunettes (L)** : session unique, pendant la visite.
 
 ---
 
-## A — Tests automatiques prévus
+## A — Tests automatiques sur JVM
 
-| N° | Sujet | Lot |
+| N° | Sujet | Où |
 |---|---|---|
-| A1 | Toutes les transitions de la machine à états, y compris les événements inattendus | B |
-| A2 | Déconnexion pendant chaque état ; retour après 30 s, 30 min, plusieurs heures (horloge virtuelle) | B, E |
-| A3 | Aucune conversation relancée après une reconnexion | B |
-| A4 | Arbitre : doublons entre canaux, appui pendant un démarrage ou un arrêt, arrêt toujours accepté | B |
-| A5 | Annonce selon la disponibilité réelle, pour chaque combinaison de déclencheurs | B |
-| A6 | Panne d'un déclencheur sans effet sur les autres | B |
-| A7 | Annulation de coroutines : départ pendant un arrêt, double départ, nettoyage complet | B |
-| A8 | Journal sans clé, transcription ni image | B |
-| A9 | Commandes françaises : accents, apostrophes, politesse, négations rejetées | C |
-| A10 | Réglages : défauts d'une installation neuve, choix existants conservés, relecture par une version antérieure | C |
-| A11 | Gemini simulé : 400, 401, 403, 429, 503, coupure, `GoAway`, `1008`, réponse illisible | F |
-| A12 | APK release sans MockDeviceKit ; `versionCode` et empreinte corrects | A |
+| A1 | Transitions de la machine à états, événements inattendus compris | `StandbyTest` |
+| A2 | Déconnexion pendant chaque état, retour, aucune conversation relancée | `StandbyTest` |
+| A3 | Doublons entre canaux, appui pendant un démarrage ou un arrêt, arrêt manuel toujours accepté | `TriggersTest` |
+| A4 | Annonce selon la disponibilité réelle ; panne d'un déclencheur sans effet sur les autres | `TriggersTest` |
+| A5 | Journal sans clé, jeton, adresse ni numéro | `TriggersTest` |
+| A6 | Commandes françaises : accents, apostrophes, politesse, négations rejetées | `RemoteControlTest` |
+| A7 | Fin d'une connexion Live : quota, clé, modèle retiré, `1008`, réseau | `GeminiLiveTest` |
+| A8 | Gemini standard : 400, 401, 403, 429, 503, réponse illisible | `ConversationTest` |
+| A9 | APK : identifiant, schéma de retour, `versionCode`, empreinte, absence de MockDeviceKit | étape « Verify » de la CI |
+
+**Non couvert** : l'enchaînement réel des coroutines de `Engine.kt`. La série E l'exerce, sans en prouver toutes les combinaisons.
+
+## E — Émulateur, dans la CI
+
+Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetooth ni son.
+
+| N° | Scénario | Attendu |
+|---|---|---|
+| E1 | Installation, clé saisie, veille activée | Lunettes simulées connectées, double-tap opérationnel, annonce, service au premier plan |
+| E2 | Double-tap, conversation, double-tap | Images et son envoyés au serveur, arrêt, veille rétablie |
+| E3 | Étui pendant une conversation, puis retour | Arrêt, service conservé, gestes rétablis, aucune conversation relancée |
+| E4 | Écran éteint : départ, puis appui simple | Départ, arrêt |
+| E5 | Processus tué | Invitation à réactiver ; rouvrir l'application suffit |
+| E6 | Redémarrage | Invitation, rien ne tourne, un appui sur la notification rétablit tout |
+| E7 | Les quatre APK installés l'un sur l'autre ([updates.py](tools/smoke/updates.py)) | Clé, réglages et veille voulue conservés ; numéro inférieur refusé |
 
 ---
 
 ## P — POCO sans lunettes
 
-**Préparation** : APK Simulation installé, clé Gemini saisie, voix française installée, casque Bluetooth associé.
+**Préparation**
+1. Sur le POCO, ouvrir la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et installer `MVFR-SIMULATION-….apk`. Android demande d'autoriser l'installation depuis le navigateur.
+2. Ouvrir **Assistant SIMULATION**, toucher **Autoriser**, saisir la clé Gemini. Meta AI et les lunettes ne sont pas nécessaires.
+3. Installer la voix française de synthèse, associer un casque Bluetooth.
+4. Les gestes simulés sont en bas des **Réglages avancés** (appui maintenu depuis l'écran quotidien), avec un délai de 10 s pour verrouiller l'écran.
+5. À la fin, **Diagnostic > Partager le journal** et joindre le fichier au compte rendu.
 
 Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie coupure Bluetooth. Ce que la simulation remplace : caméra (celle du téléphone), port, pliage, double-tap, bouton de capture. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
 
@@ -84,11 +107,11 @@ Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie 
 | P9 | Étui court | Plier 30 s, déplier | Attente, puis prêt | « Lunettes prêtes » | |
 | P10 | Étui moyen | Plier 30 min, téléphone verrouillé | Idem | « Lunettes prêtes » | |
 | P11 | Étui long | Plier toute une nuit | Idem, ou notification de réactivation fonctionnelle | « Lunettes prêtes » | |
-| P12 | Coupure en conversation | Plier pendant une réponse, déplier | Arrêt ; pas de reprise seule | « Lunettes déconnectées » | |
+| P12 | Coupure en conversation | Plier pendant une réponse, déplier | Arrêt ; pas de reprise seule | « Lunettes prêtes » au retour | |
 | P13 | Aucun geste disponible | Désactiver tous les déclencheurs | Pas de « Lunettes prêtes » ; le bouton fonctionne | « Utilisez le bouton du téléphone » | |
 | P14 | Redémarrage | Veille active, redémarrer, déverrouiller | Notification ; un appui rétablit la veille | — | |
 | P15 | Perte réseau | Mode avion pendant une conversation, puis rétablir | Arrêt annoncé, veille conservée | Message réseau | |
-| P16 | Quota épuisé | Panneau Simulation : erreur 429 | Message distinct, pas de boucle | Message quota | |
+| P16 | Clé refusée | Saisir une clé fausse, démarrer | Message distinct, pas de boucle | « La clé Gemini est refusée » | |
 | P17 | Appel entrant | Recevoir un appel pendant une conversation | Conversation arrêtée, appel normal, veille conservée | — | |
 | P18 | Service tué | Balayer l'application ; puis forcer l'arrêt | Reprise, ou un appui suffit ; raison visible dans le journal | — | |
 | P19 | Rien hors conversation | Veille 10 min, Vosk désactivé | Pas de voyant micro ni caméra d'Android | — | |
@@ -98,9 +121,7 @@ Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie 
 
 Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
 
-### Testable dès maintenant, avant tout développement
-
-Avec le POCO seul : réglages HyperOS, voix française de synthèse, installation et connexion de Meta AI, clé et quotas Gemini dans AI Studio, Spotify. L'APK actuel `v1.0.1` porte le même identifiant que Tupo Vision : Android le refusera là où Tupo Vision est installé. **Ne pas désinstaller Tupo Vision pour lui faire place.**
+**Ordre conseillé, 45 min** : P1, P3, P4, P7, P8, P9, P12, P14, P17, P18, puis laisser P11 et P22 tourner la nuit.
 
 ---
 
