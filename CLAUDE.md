@@ -1,0 +1,213 @@
+# Meta Vision FR
+
+Fork Android (Kotlin, Jetpack Compose) de Meta Vision, transformé en assistant visuel mains libres et francophone.
+
+- Tâches et ordre d'exécution : [ROADMAP.md](ROADMAP.md)
+- Tests et statuts réels : [TESTING.md](TESTING.md)
+- Visite d'installation : [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md)
+- Certificat, versions et retour arrière : [docs/SIGNATURE.md](docs/SIGNATURE.md)
+
+## Pour qui
+
+L'utilisatrice est une personne âgée francophone, malvoyante (DMLA). Elle ne lit pas un écran de téléphone confortablement et ne doit jamais avoir à comprendre un message technique.
+
+- Téléphone : POCO F5, HyperOS 3, le plus souvent verrouillé dans une poche.
+- Lunettes : **Ray-Ban Meta Gen 2**. Ne jamais supposer qu'un comportement observé sur Gen 1, Oakley ou Display vaut pour la Gen 2.
+- Le mainteneur développe sur macOS (fish, VS Code), vient du frontend et connaît peu Android natif. Expliquer les décisions structurantes dans ces termes.
+
+**Scénario idéal** : sortir les lunettes de l'étui, entendre « Lunettes prêtes », double-taper, entendre le signal de départ, parler, double-taper, entendre le signal d'arrêt.
+
+**Secours permanent** : une notification ou un gros bouton, un seul appui.
+
+## Contrainte de livraison
+
+Les lunettes ne sont pas disponibles pendant le développement. Une release candidate complète (V1 à V9) doit être prête avant une visite unique. Conséquences :
+
+1. Rien n'attend un test matériel. Les tests avec lunettes sont regroupés dans une session finale.
+2. Chaque fonction critique a une solution de secours réglable **sans recompilation**.
+3. Le diagnostic intégré remplace ADB et le Mac sur place.
+4. Priorité au résultat opérationnel : pas d'architecture superflue, pas de développement secondaire avant la RC.
+
+## Règles non négociables
+
+- Aucun secret dans le dépôt, les logs ou la CI : clé API, certificat, mot de passe, jeton. **Le dépôt est public** : aucun nom, lien familial, adresse ou donnée médicale identifiable dans les documents et les commits.
+- Clé API chiffrée uniquement (`SecureStore.kt`, Android Keystore).
+- Aucun backend, aucune télémétrie, aucune facturation activée, aucune dépendance sans justification.
+- Ne jamais enregistrer images ou conversations sans demande explicite.
+- Ne pas contourner les protections Android ni masquer la LED de capture.
+- Ne jamais présenter l'assistant comme fiable pour traverser une route, identifier un médicament ou prendre une décision de sécurité.
+- Ne jamais écrire qu'une compilation, un test ou une fonction matérielle est validé sans l'avoir constaté. Les statuts vivent dans [TESTING.md](TESTING.md).
+- Ne jamais pousser vers `upstream`. Toujours passer `-R lucas-teks/meta_vision_fr` à `gh`.
+- Ne supprimer aucun workflow sans justification acceptée.
+- Petits commits cohérents, testables, réversibles. Pas de réécriture complète.
+- Ajouter des réglages, ne jamais transformer le sens ou le type d'un réglage existant : une version antérieure doit pouvoir relire les données.
+
+## Compilation et vérification
+
+Il n'y a ni Java, ni SDK Android, ni Gradle, ni ADB sur le poste. **Tout passe par GitHub Actions.**
+
+```fish
+gh run list -R lucas-teks/meta_vision_fr -L 5
+gh run watch <id> -R lucas-teks/meta_vision_fr --exit-status
+gh run view <id> -R lucas-teks/meta_vision_fr --log-failed
+gh workflow run build.yml -R lucas-teks/meta_vision_fr --ref <branche-ou-tag>
+```
+
+- [build.yml](.github/workflows/build.yml) prépare le modèle Vosk, lance les tests unitaires, compile, signe et publie. **Ne pas le renommer ni le remplacer** : son compteur `GITHUB_RUN_NUMBER` alimente `versionCode`.
+- Aujourd'hui il ne se déclenche que sur `main` ou à la main, et publie un APK debug. Le lot A change cela (voir la roadmap).
+- [conversation-memory-build.yml](.github/workflows/conversation-memory-build.yml) est obsolète : il vise la branche `codex/temporary-conversation-memory`, absente du fork, et force `GITHUB_RUN_NUMBER=11`. Il ne se déclenche jamais. Conservé en l'état ; suppression proposée, pas décidée.
+- `minSdk` 31, `compileSdk`/`targetSdk` 36, JDK 17, AGP 8.11.1, Kotlin 2.2.21.
+- `applicationId` = `com.keonyrus.tupovision`. **À conserver** : le SDK Meta ne l'impose pas en Developer Mode, mais en changer ferait perdre réglages, clé et enregistrement Meta.
+
+## Carte du code
+
+Tout est dans [app/src/main/java/com/keonyrus/tupovision/](app/src/main/java/com/keonyrus/tupovision/).
+
+| Fichier | Rôle |
+|---|---|
+| `Engine.kt` | Objet unique qui détient l'état (`UiState`, un `StateFlow`) et orchestre tout. L'équivalent d'un store global avec ses effets |
+| `KeepAliveService.kt` | Service de premier plan, notification, wake lock |
+| `TouchInput.kt` | Double-tap par l'API Meta Inputs, session sans caméra |
+| `MediaWatch.kt` | Raccourci Spotify et touche média « Suivant » |
+| `RemoteControl.kt` | Commandes de veille, conditions de départ, anti-doublon (`Gate`), reconnaissance du nom des lunettes |
+| `VideoFeed.kt`, `StillCapture.kt`, `Snapshot.kt`, `Frames.kt` | Caméra : flux, photo autonome, instantané, conversion JPEG |
+| `GeminiLive.kt` | WebSocket Gemini Live : micro, voix, images |
+| `GeminiClient.kt`, `GeminiNetwork.kt`, `NetDiag.kt` | Gemini standard, liste des modèles, réseau |
+| `Voice.kt` | Reconnaissance Android, synthèse vocale, routage Bluetooth (`AudioRouter`) |
+| `OfflineCommands.kt`, `Commands.kt`, `SpeechTurn.kt` | Vosk et analyse des commandes, en anglais aujourd'hui |
+| `SecureStore.kt` | Stockage chiffré |
+| `ChatGptAuth.kt`, `Responses.kt` | Fournisseur ChatGPT, conservé |
+| `MainActivity.kt` | Toute l'interface Compose, textes anglais en dur |
+
+Parcours d'une conversation : `acceptGesture` ou bouton → `start` → `begin` → `VideoFeed.run` → flux `STREAMING` → `startLive` → `AudioRouter.enableCall` → `GeminiLive.start` → `LiveEvents.onReady`. Toute sortie passe par `shutdown`, dont `retire` enchaîne le nettoyage avant le démarrage suivant.
+
+L'ordre « vidéo d'abord, micro Bluetooth ensuite » est **volontaire** : ouvrir le micro avant la session fait refuser la session par les lunettes ([issue #192](https://github.com/meta/meta-wearables-dat-android/issues/192)).
+
+## Android expliqué à un développeur frontend
+
+- **Service de premier plan** : processus que le système accepte de garder vivant en échange d'une notification visible. Sans lui, l'application est suspendue écran éteint.
+- **Restriction « while-in-use »** : un service qui utilise le micro ne peut pas être *créé* en arrière-plan. Il doit l'être application visible ou par un appui sur une notification ([documentation](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)). D'où notre règle : créer le service une fois et le garder pendant les déconnexions.
+- **BOOT_COMPLETED** : après un redémarrage on peut afficher une notification, pas rouvrir le micro. Un appui reste obligatoire.
+- **Wake lock** : empêche le processeur de dormir. Coûteux, donc réservé à la conversation.
+- **Coroutine** : proche d'une promesse annulable. `CancellationException` doit toujours être relancée, jamais avalée.
+- **HyperOS** tue les applications au-delà des règles Android. Autostart, batterie « Aucune restriction » et verrouillage dans les récents sont nécessaires, sans garantie.
+
+## Ray-Ban Meta Gen 2 : ce que l'on sait
+
+Vérifié dans la documentation le 1er janvier 2027. **Rien n'a été testé sur les lunettes cibles.**
+
+| Sujet | Niveau de preuve | Détail |
+|---|---|---|
+| Compatibilité du SDK | Confirmé par Meta | Gen 1 et Gen 2 prises en charge, sans tableau des capacités par modèle |
+| Double-tap (`Select`, source `CAPTOUCH`) | **Incertain** | Documenté en général, en bêta. Jamais confirmé nommément sur Gen 2 ; un développeur Gen 2 rapporte un échec ([discussion #265](https://github.com/meta/meta-wearables-dat-android/discussions/265)) |
+| Simple appui | Confirmé par Meta | Réservé : met la session en pause. Non transmis à l'application |
+| Appui long | Confirmé par Meta | Réservé : **arrête** la session ouverte. D'où l'incompatibilité entre Spotify et le double-tap Meta |
+| Appui long vers Spotify | **Incertain** | Réglable dans Meta AI sur les lunettes Meta ; non confirmé sur Gen 2 ni en France |
+| Bouton de capture (`CAPTURE_BUTTON`) | **Incertain** | Prévu par l'API. Effet sur la photo native inconnu |
+| Pliage et dépliage | Confirmé par Meta | Plier coupe le Bluetooth et arrête la session. Une session ouverte se rétablit seule si le retour prend moins de 30 s environ ; au-delà, l'application doit en créer une autre |
+| Passage dans l'étui | **Non documenté** | Supposé équivalent au pliage |
+| Retrait puis remise | Défaut connu | Les gestes peuvent cesser. Il faut rattacher Inputs quand `donState` change |
+| Vidéo | Confirmé par Meta | 720 × 1280 au plus via le SDK. La 3K native n'est pas exposée |
+| Photo | Confirmé par Meta | Jusqu'à 3024 × 4032, API réservée au développement et à la bêta |
+| Vidéo et micro Bluetooth ensemble | Rapporté par des développeurs | Très dégradé avant le SDK 1.0.1, correct depuis ([#159](https://github.com/meta/meta-wearables-dat-android/issues/159)). Nécessite un firmware postérieur à 129.0.0.197.378 |
+| Blocage de la liaison malgré « connecté » | Rapporté par des développeurs | Recours : un seul `Wearables.reset()` puis `initialize()`, ensuite Bluetooth du téléphone, puis redémarrage des lunettes ([#208](https://github.com/meta/meta-wearables-dat-android/issues/208)) |
+
+**Developer Mode** : depuis le 9 décembre 2026, il exige un compte vérifié et un unique compte de test lié ([procédure](https://wearables.developer.meta.com/docs/develop/verification/)). Une seule application tierce enregistrée à la fois. Un problème de liaison est ouvert ([#281](https://github.com/meta/meta-wearables-dat-android/issues/281)).
+
+**SDK Meta** : 1.0.1 aujourd'hui, 1.2.0 disponible.
+
+| | 1.0.1 | 1.2.0 |
+|---|---|---|
+| Meta AI minimum | V292 | V302 |
+| Firmware minimum | V128 | V130 |
+| Apports | Référence du fork | Débit vidéo débridé, flux interrompus signalés, erreur « lunettes non portées », correction de `isDevMode` |
+| Risques | Erreurs moins précises | Échec photo signalé avec audio d'appel, sur Gen 3 ([#279](https://github.com/meta/meta-wearables-dat-android/issues/279)) ; retour arrière non documenté par Meta |
+
+Décision : 1.2.0 par défaut, 1.0.1 en APK de secours. **Le code ne doit utiliser que l'API commune aux deux.** `mwdat-inputs` est figé à `1.0.1` dans [app/build.gradle.kts](app/build.gradle.kts), hors du catalogue : les quatre modules doivent toujours avoir la même version.
+
+## Gemini
+
+- Mode principal : Gemini Live, clé personnelle Google AI Studio, palier gratuit.
+- **Conditions d'utilisation** ([texte](https://aistudio.google.com/docs/terms), lu le 1er janvier 2027) : « You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom. » L'usage gratuit par une tierce personne en France est donc contractuellement douteux. La décision appartient au mainteneur. **N'activer aucune facturation.**
+- Ces conditions interdisent aussi l'avis médical et imposent 18 ans ou plus.
+- Données : dans l'EEE, Google applique au palier gratuit les règles des services payants, sans usage pour améliorer ses produits. Les échanges restent journalisés un temps limité.
+- Quotas gratuits relevés : `gemini-live-1`, 5 requêtes par minute et **20 par jour**. Pour les autres modèles, lire AI Studio. Le modèle doit rester configurable.
+- Inactivité de 120 s : fermeture `1008`, que `LiveEvents.onClosed` traite aujourd'hui comme une erreur définitive.
+- Rien d'indépendant du fournisseur n'attend la question contractuelle.
+
+## Décisions d'architecture
+
+### Veille et reconnexion
+Machine à états pure, `(état, événement) → (état, effets)`, comme un reducer Redux. Aucune API Android à l'intérieur : elle se teste sur JVM.
+
+```
+Désactivé → En attente des lunettes ⇄ Prêt ⇄ Démarrage → Conversation → Arrêt → Prêt
+                      Erreur (réessayer) ⇄ tous les états actifs
+```
+
+- **L'intention** (« je veux la veille ») est persistée, séparée de l'état. Seul « Désactiver » l'efface.
+- Déconnexion : arrêt immédiat de Gemini, du micro et de la caméra, libération du wake lock, service et notification conservés.
+- Retour : nouvelle session, délais croissants remis à zéro après un succès, un seul `reset()` par épisode, jamais en boucle.
+- Une conversation n'est **jamais** relancée seule.
+- Signal de départ sur `LiveEvents.onReady`. Signal d'arrêt après fermeture réelle du micro et de la caméra.
+
+### Disponibilité réelle
+« Lunettes prêtes » exige des lunettes connectées **et au moins un déclencheur mains libres activé réellement opérationnel**. Ce n'est pas réservé à Meta Inputs.
+
+| Déclencheur | Opérationnel quand |
+|---|---|
+| Double-tap Meta | `InputsState.ACTIVE` |
+| Touche média | `MediaSession` active, audio routé vers les lunettes, et geste déjà reçu au moins une fois sur cet appareil |
+| Spotify | Accès accordé, Spotify installé, surveillance active, audio routé vers les lunettes, et geste déjà reçu une fois |
+| Bouton de capture | `InputsState.ACTIVE` avec la source demandée, et appui déjà reçu une fois |
+| Vosk | Modèle chargé et micro délivrant réellement du son |
+
+Un déclencheur prêt mais jamais confirmé est « À confirmer », jamais « Opérationnel ». Annonces :
+- au moins un opérationnel : « Lunettes prêtes » ;
+- seulement à confirmer : « Lunettes connectées » ;
+- aucun : « Lunettes connectées. Utilisez le bouton du téléphone. » L'usage manuel reste toujours possible.
+
+### Déclencheurs et arbitre
+Chaque déclencheur est isolé, réglable, testable seul et possède son statut. Tous passent par un arbitre unique, extension de `RemoteControl.Gate` : fenêtre anti-doublon commune, refus pendant un démarrage ou un arrêt. L'arrêt demandé par l'application ou la notification est toujours accepté.
+
+Spotify et le double-tap Meta sont exclusifs, car l'appui long ferme la session Meta.
+
+### Deux APK
+- **Release**, pour l'utilisatrice : aucune dépendance de simulation.
+- **Simulation**, variante `debug`, suffixe `.sim`, installable à côté : MockDeviceKit en `debugImplementation`, code dans `app/src/debug/`. Schéma de retour distinct de `tupovision` pour éviter le conflit de liens. Un fake simple remplace MockDeviceKit dès qu'il devient coûteux.
+
+### Compatibilité
+Un interrupteur avancé rétablit le comportement d'origine ; chaque amélioration peut aussi être coupée seule.
+
+### Journal
+Événements typés, pas de texte libre : clés, images et transcriptions sont exclues par construction. Persistant, borné, exportable par le partage Android.
+
+## Défauts connus du code actuel
+
+À corriger dans les lots indiqués par la roadmap.
+
+1. `Engine.deviceLost` désactive la veille et oublie l'intention.
+2. `TouchInput.standalone` abandonne après 3 essais jamais réinitialisés, et aussitôt sur une pause (simple appui).
+3. Le bip de départ est joué au geste, pas quand Gemini est prêt. Les erreurs Live sont seulement affichées.
+4. Le wake lock couvre toute la veille, puis expire au bout de 3 h sans renouvellement.
+5. `ensureWearables` marque le SDK prêt avant le résultat de l'initialisation ; aucun nouvel essai.
+6. `startForegroundService` suivi aussitôt de `stopService` peut faire planter l'application.
+7. Aucune gestion d'un appel entrant ni du focus audio.
+8. Commande vocale de veille activée par défaut : micro ouvert en permanence.
+9. Dix échanges de texte conservés (chiffrés) par défaut en mode standard.
+10. L'APK publié est un build debug, signé par une clé jetable tant que les secrets manquent.
+11. Actions GitHub non figées par SHA ; empreinte de la distribution Gradle non vérifiée.
+
+## Conventions
+
+- Kotlin : indentation de 2 espaces, commentaires courts expliquant le *pourquoi*.
+- Textes visibles dans `res/values` (français, par défaut) et `res/values-en`. Aucun texte en dur ajouté.
+- Français simple, phrases courtes, pas de jargon dans le mode quotidien.
+- Commits en français ou en anglais, à l'impératif, un sujet par commit.
+- Mettre à jour TESTING.md dans le commit qui change un statut.
+
+## Git
+
+- `origin` : `lucas-teks/meta_vision_fr`. `upstream` : `soumyadippal04/meta_vision`, lecture seule (URL de push désactivée localement). Origine : `KeonyRus/tupo_vision`, licence MIT à conserver.
+- Développement sur `dev/rc1`. Seule la fusion dans `main` publie une release.
+- L'historique public contient une ancienne clé, `signing/debug.keystore` : compromise, à ne jamais réutiliser.
