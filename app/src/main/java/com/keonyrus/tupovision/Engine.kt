@@ -1586,7 +1586,7 @@ object Engine {
     liveBasic = false
     liveTried.clear()
     // A low rate here means that the microphone starves the video on the shared Bluetooth link.
-    if (feedSeen) feed?.let {
+    if (feedSeen) feed?.takeIf { it.count > 0 }?.let {
       Journal.add(Ev.CAMERA, "${it.count} images en ${(SystemClock.elapsedRealtime() - feedSince) / 1000} s, ${it.info}")
     }
     feed = null
