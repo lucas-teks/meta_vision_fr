@@ -57,7 +57,7 @@ gh workflow run build.yml -R lucas-teks/meta_vision_fr --ref <branche-ou-tag>
 - Aujourd'hui il ne se déclenche que sur `main` ou à la main, et publie un APK debug. Le lot A change cela (voir la roadmap).
 - [conversation-memory-build.yml](.github/workflows/conversation-memory-build.yml) est obsolète : il vise la branche `codex/temporary-conversation-memory`, absente du fork, et force `GITHUB_RUN_NUMBER=11`. Il ne se déclenche jamais. Conservé en l'état ; suppression proposée, pas décidée.
 - `minSdk` 31, `compileSdk`/`targetSdk` 36, JDK 17, AGP 8.11.1, Kotlin 2.2.21.
-- `applicationId` = `com.keonyrus.tupovision`. **À conserver** : le SDK Meta ne l'impose pas en Developer Mode, mais en changer ferait perdre réglages, clé et enregistrement Meta.
+- `applicationId` = `com.keonyrus.tupovision` aujourd'hui, **identique à celui de Tupo Vision**. Le lot A le remplace par `fr.mvfr.assistant` (voir « Coexistence avec Tupo Vision »). Une fois la première version installée chez l'utilisatrice, ne plus jamais le changer. Le `namespace` Kotlin reste inchangé.
 
 ## Carte du code
 
@@ -112,7 +112,9 @@ Vérifié dans la documentation le 1er janvier 2027. **Rien n'a été testé sur
 | Vidéo et micro Bluetooth ensemble | Rapporté par des développeurs | Très dégradé avant le SDK 1.0.1, correct depuis ([#159](https://github.com/meta/meta-wearables-dat-android/issues/159)). Nécessite un firmware postérieur à 129.0.0.197.378 |
 | Blocage de la liaison malgré « connecté » | Rapporté par des développeurs | Recours : un seul `Wearables.reset()` puis `initialize()`, ensuite Bluetooth du téléphone, puis redémarrage des lunettes ([#208](https://github.com/meta/meta-wearables-dat-android/issues/208)) |
 
-**Developer Mode** : depuis le 9 décembre 2026, il exige un compte vérifié et un unique compte de test lié ([procédure](https://wearables.developer.meta.com/docs/develop/verification/)). Une seule application tierce enregistrée à la fois. Un problème de liaison est ouvert ([#281](https://github.com/meta/meta-wearables-dat-android/issues/281)).
+**Constat rapporté par le mainteneur** : Tupo Vision (SDK 1.0.1) a été installé et testé avec succès sur les lunettes de l'utilisatrice, avec un compte Meta créé après le 10 décembre 2026. Developer Mode et l'enregistrement fonctionnent donc sur ce trio compte, téléphone, lunettes. Le détail des fonctions essayées n'est pas connu. Tupo Vision n'utilise pas Meta Inputs : ce succès **ne dit rien du double-tap**.
+
+**Developer Mode** : la documentation exige un compte vérifié depuis le 9 décembre 2026 ([procédure](https://wearables.developer.meta.com/docs/develop/verification/)), ce que ce constat ne confirme pas. La vérification n'est donc **pas un prérequis**, seulement un recours si Developer Mode se coupe. Par prudence : ne pas le désactiver, ne pas déconnecter le compte, ne pas réinitialiser les lunettes. Une seule application tierce enregistrée à la fois.
 
 **SDK Meta** : 1.0.1 aujourd'hui, 1.2.0 disponible.
 
@@ -123,7 +125,7 @@ Vérifié dans la documentation le 1er janvier 2027. **Rien n'a été testé sur
 | Apports | Référence du fork | Débit vidéo débridé, flux interrompus signalés, erreur « lunettes non portées », correction de `isDevMode` |
 | Risques | Erreurs moins précises | Échec photo signalé avec audio d'appel, sur Gen 3 ([#279](https://github.com/meta/meta-wearables-dat-android/issues/279)) ; retour arrière non documenté par Meta |
 
-Décision : 1.2.0 par défaut, 1.0.1 en APK de secours. **Le code ne doit utiliser que l'API commune aux deux.** `mwdat-inputs` est figé à `1.0.1` dans [app/build.gradle.kts](app/build.gradle.kts), hors du catalogue : les quatre modules doivent toujours avoir la même version.
+Décision : **1.0.1 par défaut**, car c'est la version de Tupo Vision, qui fonctionne sur les lunettes cibles ; 1.2.0 en APK alternatif. **Le code ne doit utiliser que l'API commune aux deux.** `mwdat-inputs` est figé à `1.0.1` dans [app/build.gradle.kts](app/build.gradle.kts), hors du catalogue : les quatre modules doivent toujours avoir la même version.
 
 ## Gemini
 
@@ -172,9 +174,15 @@ Chaque déclencheur est isolé, réglable, testable seul et possède son statut.
 
 Spotify et le double-tap Meta sont exclusifs, car l'appui long ferme la session Meta.
 
+### Coexistence avec Tupo Vision
+Tupo Vision reste installé comme secours. Trois conséquences :
+- **Identifiant distinct obligatoire.** Même identifiant et clé différente : Android refuse l'installation. Le SDK ne fixe aucun identifiant, aucune autorité ni permission globale, et d'autres développeurs l'utilisent avec leurs propres identifiants en Developer Mode. Seul un essai sur les lunettes le confirmera pour nous.
+- **Schéma de retour distinct** (`mvfr` au lieu de `tupovision`). Sinon Android peut remettre la réponse de Meta AI à l'autre application, ce que Meta confirme ([#249](https://github.com/meta/meta-wearables-dat-android/issues/249)).
+- **Une seule application enregistrée à la fois** ([règle Meta](https://wearables.developer.meta.com/docs/develop/dat/permissions-requests/)). Relier la nôtre délie Tupo Vision automatiquement ; revenir à Tupo Vision demande d'y relancer la liaison. Les réglages des deux applications sont conservés. Couper la veille de l'une avant d'utiliser l'autre : toutes deux réagissent au raccourci Spotify.
+
 ### Deux APK
 - **Release**, pour l'utilisatrice : aucune dépendance de simulation.
-- **Simulation**, variante `debug`, suffixe `.sim`, installable à côté : MockDeviceKit en `debugImplementation`, code dans `app/src/debug/`. Schéma de retour distinct de `tupovision` pour éviter le conflit de liens. Un fake simple remplace MockDeviceKit dès qu'il devient coûteux.
+- **Simulation**, variante `debug`, suffixe `.sim`, installable à côté : MockDeviceKit en `debugImplementation`, code dans `app/src/debug/`. Schéma de retour `mvfrsim`. Un fake simple remplace MockDeviceKit dès qu'il devient coûteux.
 
 ### Compatibilité
 Un interrupteur avancé rétablit le comportement d'origine ; chaque amélioration peut aussi être coupée seule.

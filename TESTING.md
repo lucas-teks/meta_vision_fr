@@ -34,6 +34,9 @@ Référence : commit `c9f951f`, exécution CI n° 1 (53197524626), 41 tests sur 
 | Reprise après redémarrage | non | — | — | — |
 | Mode simplifié, diagnostic | non | — | — | — |
 | Signature permanente | oui, secrets absents | n° 1, clé jetable | — | non |
+| Coexistence avec Tupo Vision | non | — | — | — |
+
+**Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
 ## Trois niveaux de test
 
@@ -97,7 +100,7 @@ Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa 
 
 ### Testable dès maintenant, avant tout développement
 
-Avec le POCO seul : réglages HyperOS, voix française de synthèse, installation et connexion de Meta AI, clé et quotas Gemini dans AI Studio, Spotify. L'APK actuel `v1.0.1` **ne doit pas** être installé (clé jetable).
+Avec le POCO seul : réglages HyperOS, voix française de synthèse, installation et connexion de Meta AI, clé et quotas Gemini dans AI Studio, Spotify. L'APK actuel `v1.0.1` porte le même identifiant que Tupo Vision : Android le refusera là où Tupo Vision est installé. **Ne pas désinstaller Tupo Vision pour lui faire place.**
 
 ---
 
@@ -107,11 +110,12 @@ Avec le POCO seul : réglages HyperOS, voix française de synthèse, installatio
 |---|---|---|---|
 | U1 | Première installation | Défauts français corrects, permissions demandées une à une | |
 | U2 | Mise à jour vers une version plus récente | Clé Gemini, réglages et veille voulue conservés | |
-| U3 | Principale → Secours SDK | Installée par-dessus ; données conservées | |
-| U4 | Secours SDK → Origine | Idem ; l'application s'ouvre et ses anciens réglages sont justes | |
+| U3 | Principale → Alternative SDK | Installée par-dessus ; données conservées | |
+| U4 | Alternative SDK → Origine | Idem ; l'application s'ouvre et ses anciens réglages sont justes | |
 | U5 | Origine → Retour principale | Les réglages français sont retrouvés | |
 | U6 | Réinstaller un numéro inférieur | Refus d'Android, sans perte | |
 | U7 | Simulation à côté de la principale | Deux applications distinctes, réglages séparés | |
+| U8 | Principale à côté de Tupo Vision | Les deux s'ouvrent ; réglages de Tupo Vision intacts | |
 
 L'enregistrement auprès de Meta après une mise à jour n'est pas documenté : il se contrôle en L12.
 
@@ -125,11 +129,12 @@ L'ordre est celui de [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md) : d'abord ce
 
 | N° | Scénario | Attendu | En cas d'échec | Résultat |
 |---|---|---|---|---|
-| L1 | Enregistrement et Developer Mode | Lunettes détectées et connectées | Guide, étape 3 | |
-| L2 | Flux vidéo seul | Images récentes, résolution affichée | APK Secours SDK | |
+| L0 | Tupo Vision, avant toute modification | Fonctionne comme d'habitude ; fonctions essayées notées | Ne rien installer, diagnostiquer d'abord | |
+| L1 | Liaison de notre application | Retour dans **notre** application, lunettes connectées | Guide, étape 3 | |
+| L2 | Flux vidéo seul | Images récentes, résolution affichée | APK Alternative SDK | |
 | L3 | Photo seule | Image nette d'un texte | Instantané, puis vidéo | |
 | L4 | Micro des lunettes seul | Niveau sonore visible, micro identifié | Micro du téléphone | |
-| L5 | Conversation Live complète | Réponse juste en français ; vidéo toujours fraîche avec le micro actif | Micro du téléphone, APK Secours SDK | |
+| L5 | Conversation Live complète | Réponse juste en français ; vidéo toujours fraîche avec le micro actif | Micro du téléphone, APK Alternative SDK | |
 | L6 | **Double-tap Meta** | Événement visible dans le diagnostic | L7 | |
 | L7 | Double-tap par touche média | Idem | L8 | |
 | L8 | Appui long Spotify | Départ et arrêt | L9 | |
@@ -144,6 +149,7 @@ L'ordre est celui de [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md) : d'abord ce
 | L17 | Appel téléphonique réel | Appel normal, puis geste fonctionnel | Notification | |
 | L18 | Redémarrage du téléphone | Notification, un appui, geste fonctionnel | Ouvrir l'application | |
 | L19 | Étui plusieurs heures | À contrôler à distance avec l'utilisatrice | Notification | |
+| L20 | Retour à Tupo Vision, puis à notre application | Une nouvelle liaison suffit dans les deux sens ; durée notée | Garder l'application qui fonctionne | |
 
 L16 est le seul test dont l'échec interdit de laisser l'application en service.
 

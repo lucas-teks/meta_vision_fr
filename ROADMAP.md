@@ -33,6 +33,12 @@ Les lots E à G continuent sans attendre la session POCO n° 1. Ses résultats s
 
 ## Lot A — V1 : livraison fiable
 
+### Coexistence avec Tupo Vision (P0, premier commit)
+- [ ] `applicationId` = `fr.mvfr.assistant`, schéma de retour `mvfr`, `namespace` inchangé
+- [ ] Nom et icône distincts de Tupo Vision
+- [ ] La CI vérifie l'identifiant et le schéma dans l'APK produit
+- [ ] Premier APK téléchargeable dès ce commit, sans attendre la suite du lot
+
 ### CI (P0)
 - [ ] `build.yml` se déclenche sur `main` **et** `dev/rc1`, en gardant son nom et son compteur
 - [ ] Sur `dev/rc1` : tests, compilation, APK en artifacts, aucune release, aucune écriture dans le dépôt
@@ -54,7 +60,7 @@ Les lots E à G continuent sans attendre la session POCO n° 1. Ses résultats s
 
 ### SDK Meta (P0)
 - [ ] Commit 1 : version unique paramétrable pour les modules `mwdat`, `mwdat-inputs` compris, sans changer de version
-- [ ] Commit 2, isolé : passage à 1.2.0 par défaut ; 1.0.1 compilé à chaque exécution pour garantir l'API commune
+- [ ] Commit 2, isolé : 1.2.0 compilé à chaque exécution en variante ; **1.0.1 reste la version par défaut**, car éprouvée par Tupo Vision sur les lunettes cibles
 - [ ] Étiquette `base-v1` : comportement d'origine, signé, avant tout changement fonctionnel. Source de l'APK `ORIGINE`
 
 **Terminé quand** : un push sur `dev/rc1` fournit un APK release et un APK Simulation téléchargeables, sans release publiée.
@@ -219,9 +225,10 @@ Chaque test est limité dans le temps, rend le matériel dans l'état initial et
 | Risque | Effet | Parade prévue |
 |---|---|---|
 | Double-tap Meta indisponible sur Gen 2 | Pas de geste natif | Touche média, Spotify, bouton de capture, Vosk, notification |
-| Vérification Meta ou Developer Mode bloqués | Aucune session avec les lunettes | À régler **avant** la visite ; n'arrête pas le développement |
-| Lunettes liées à un autre compte Meta | Réinitialisation d'usine sur place | À déterminer avant la visite |
+| Developer Mode se coupe ou exige une vérification | Aucune session avec les lunettes | Ne pas y toucher tant qu'il fonctionne ; vérification d'identité en recours |
+| La liaison de notre application échoue | Aucune session avec notre application | Relier Tupo Vision, resté installé |
+| Changement de téléphone ou de compte Meta | Nouvelle association, voire réinitialisation d'usine | Garder le téléphone et le compte qui fonctionnent avec Tupo Vision |
 | HyperOS tue le service | Veille perdue | Réglages système, notification de réactivation, raison de fermeture dans le journal |
-| Photo ou vidéo dégradée avec le micro Bluetooth | Réponses imprécises | APK SDK 1.0.1, micro du téléphone |
+| Photo ou vidéo dégradée avec le micro Bluetooth | Réponses imprécises | APK SDK 1.2.0, micro du téléphone |
 | Quota gratuit trop bas | Assistant muet en cours de journée | Modèle réglable, message clair |
 | Conditions Gemini dans l'EEE | Usage gratuit douteux | Décision du mainteneur |

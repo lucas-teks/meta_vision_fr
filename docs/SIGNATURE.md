@@ -4,7 +4,9 @@
 
 Android n'installe une mise à jour que si elle est signée par la **même clé** que la version en place. Sans clé configurée, la CI en crée une nouvelle à chaque compilation : il faudrait désinstaller, donc perdre les réglages, la clé Gemini et l'enregistrement auprès de Meta.
 
-> **Ne pas installer la release `v1.0.1`.** Elle est signée par une clé jetable et ne pourra jamais être mise à jour.
+> **Étape facultative pour tester.** Sans certificat, tout fonctionne, mais chaque nouvel APK impose de désinstaller le précédent et de tout ressaisir. Il devient utile avant la visite.
+>
+> La release `v1.0.1` porte le même identifiant que Tupo Vision avec une autre clé : Android la refuse là où Tupo Vision est installé. Ne pas désinstaller Tupo Vision pour l'essayer.
 
 La clé est générée une seule fois. **Si elle est perdue, plus aucune mise à jour n'est possible sans désinstallation.** Si elle fuit, n'importe qui peut fabriquer une fausse mise à jour.
 
@@ -115,10 +117,10 @@ Une exécution dédiée produit les quatre APK, avec des numéros croissants dan
 
 | Ordre | Fichier | Contenu | Quand l'installer |
 |---|---|---|---|
-| 1 | `MVFR-0420-1-PRINCIPALE-sdk120.apk` | RC complète, SDK Meta 1.2.0 | Par défaut |
-| 2 | `MVFR-0421-2-SECOURS-SDK-sdk101.apk` | Même RC, SDK Meta 1.0.1 | Firmware inférieur à V130, ou sessions refusées |
+| 1 | `MVFR-0420-1-PRINCIPALE-sdk101.apk` | RC complète, SDK Meta 1.0.1, comme Tupo Vision | Par défaut |
+| 2 | `MVFR-0421-2-ALTERNATIVE-SDK-sdk120.apk` | Même RC, SDK Meta 1.2.0 | Sessions refusées ou image dégradée, avec firmware V130 et Meta AI V302 au moins |
 | 3 | `MVFR-0422-3-ORIGINE-sdk101.apk` | Comportement d'origine, signé | La RC échoue et le mode de compatibilité ne suffit pas |
-| 4 | `MVFR-0423-4-RETOUR-PRINCIPALE-sdk120.apk` | Identique au n° 1 | Revenir à la RC après le n° 2 ou 3 |
+| 4 | `MVFR-0423-4-RETOUR-PRINCIPALE-sdk101.apk` | Identique au n° 1 | Revenir à la RC après le n° 2 ou 3 |
 
 `0420` est un exemple. L'APK de simulation s'appelle `MVFR-SIMULATION-….apk` ; il s'installe à côté, sous un autre nom et une autre icône.
 

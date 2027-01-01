@@ -4,29 +4,26 @@ Procédure pour installer l'assistant sur le POCO F5 et le relier aux Ray-Ban Me
 
 > **Version préparatoire.** L'application décrite ici n'est pas encore développée. Les noms d'écrans seront alignés sur la release candidate. Les menus de Meta AI et d'HyperOS changent selon les versions : se fier au sens plus qu'au libellé exact.
 
-**L'essentiel se joue avant la visite.** Trois points peuvent la faire échouer et ne se rattrapent pas facilement sur place : la vérification Meta, le compte auquel les lunettes sont liées et la mise à jour des lunettes.
+**Point de départ** : Tupo Vision fonctionne déjà sur les lunettes de l'utilisatrice. Il reste installé et sert de secours pendant toute la visite. Règle d'or : **ne rien défaire de ce qui fonctionne.**
+
+> **Ne pas** désinstaller Tupo Vision, désactiver Developer Mode, déconnecter le compte Meta, dissocier les lunettes ni les réinitialiser. Developer Mode pourrait ensuite exiger une vérification d'identité, et une réinitialisation efface les photos restées dans les lunettes.
 
 ---
 
 ## 1. Avant le déplacement
 
 ### Dès maintenant
-- [ ] **Vérification Meta** ([procédure officielle](https://wearables.developer.meta.com/docs/develop/verification/)) : compte sur le Wearables Developer Center, organisation, vérification d'identité (18 ans minimum).
-- [ ] **Compte de test** : **Team > Members**, **Connect** sur sa ligne, adresse du compte Meta personnel qui sera utilisé dans Meta AI sur le POCO, **Get link**. Ouvrir ce lien en étant connecté à ce même compte et accepter. Un seul compte possible par personne vérifiée. Aucune de ces étapes ne mentionne le besoin des lunettes.
-- [ ] En cas de message « This link is for a different account », c'est un problème connu ([#281](https://github.com/meta/meta-wearables-dat-android/issues/281)) : le signaler à Meta sans attendre.
-- [ ] **Demander à l'utilisatrice ou à un proche** :
-  - à quel téléphone et à quel compte Meta les lunettes sont-elles liées ?
-  - y a-t-il des photos à récupérer dans les lunettes ?
-  - quelle version affiche Meta AI pour les lunettes (**Appareils > réglages > Général > À propos > Version**) ?
-- [ ] **Faire mettre à jour les lunettes à distance**, si possible (réglages de l'appareil > rechercher une mise à jour). Cible : **V130 ou plus**. Le déploiement est progressif, d'où l'intérêt de s'y prendre tôt.
-- [ ] Certificat de signature créé et sauvegardé ([docs/SIGNATURE.md](docs/SIGNATURE.md)).
-
-> **Attention au compte Meta.** Les lunettes ne sont liées qu'à un seul compte. Passer à un autre compte impose une **réinitialisation d'usine**, qui **efface les photos et vidéos encore présentes dans les lunettes** ([aide Meta](https://www.meta.com/help/ai-glasses/814846737027479/)). Les importer avant.
+- [ ] **Savoir sur quel téléphone Tupo Vision fonctionne.** Si c'est le POCO, rien à changer. Sinon, le plus sûr est d'installer l'assistant sur **ce** téléphone ; le passage au POCO demande une nouvelle association (section 3, cas B).
+- [ ] Demander quelles fonctions de Tupo Vision ont été essayées : image, voix dans les lunettes, micro des lunettes, raccourci Spotify.
+- [ ] Demander la version des lunettes (**Appareils > réglages > Général > À propos > Version**) et celle de Meta AI.
+- [ ] Ne pas provoquer de mise à jour des lunettes ou de Meta AI juste avant la visite : l'ensemble actuel fonctionne. Elle n'est utile que pour l'APK **2-ALTERNATIVE-SDK** (firmware V130, Meta AI V302).
+- [ ] Facultatif : certificat de signature ([docs/SIGNATURE.md](docs/SIGNATURE.md)). Sans lui, changer d'APK sur place impose de désinstaller **notre** application et de tout ressaisir. Tupo Vision n'est pas concerné.
+- [ ] Facultatif, en assurance : vérification d'identité Meta ([procédure](https://wearables.developer.meta.com/docs/develop/verification/)), utile seulement si Developer Mode venait à se couper.
 
 ### La semaine précédente, sur le POCO
 - [ ] Android et HyperOS à jour ; carte SIM avec données mobiles active.
 - [ ] Voix française de synthèse installée et testée.
-- [ ] Meta AI installé, connecté au **compte de test**, version **V302 ou plus**.
+- [ ] Meta AI installé. Ne pas y connecter le compte de l'utilisatrice avant la visite.
 - [ ] Spotify installé et connecté, si ce secours est retenu.
 - [ ] Clé Gemini créée, quotas relevés dans AI Studio.
 - [ ] Les quatre APK du kit copiés dans Téléchargements, avec l'APK Simulation pour comparaison.
@@ -35,9 +32,9 @@ Procédure pour installer l'assistant sur le POCO F5 et le relier aux Ray-Ban Me
 - [ ] Économiseur de batterie global désactivé, notifications autorisées et visibles sur l'écran verrouillé.
 
 ### À emporter
-POCO et chargeur, batterie externe, casque Bluetooth de test, un second téléphone pour le partage de connexion et ce guide, accès au compte Meta (avec double authentification) et au compte GitHub, un texte imprimé en gros caractères, un texte en petits caractères.
+POCO et chargeur, batterie externe, casque Bluetooth de test, un second téléphone pour le partage de connexion et ce guide, accès de l'utilisatrice à son compte Meta (avec double authentification) et au compte GitHub, un texte imprimé en gros caractères, un texte en petits caractères.
 
-**Ne pas partir si** : la vérification Meta n'est pas terminée, ou si le compte des lunettes est inconnu. Dans ces cas, l'assistant ne pourra probablement pas s'y connecter.
+**À savoir avant de partir** : sur quel téléphone et avec quel compte Tupo Vision fonctionne.
 
 ---
 
@@ -45,28 +42,36 @@ POCO et chargeur, batterie externe, casque Bluetooth de test, un second téléph
 
 - [ ] Mettre les lunettes dans l'étui, étui en charge. Mettre le POCO en charge.
 - [ ] Vérifier le réseau sur place, Wi-Fi et données mobiles. Enregistrer le Wi-Fi.
+- [ ] **Vérifier que Tupo Vision fonctionne (L0)**, avant toute installation. C'est la référence de la journée.
 - [ ] Importer les photos des lunettes depuis le téléphone actuel.
 - [ ] Noter modèle exact et firmware dans la fiche en bas de page.
 
-## 3. Association et prérequis Meta
+## 3. Liaison avec notre application
 
-- [ ] **Si les lunettes sont sur un autre compte** : photos importées, puis les dissocier dans l'ancien Meta AI, les oublier dans le Bluetooth de l'ancien téléphone, réinitialisation d'usine.
-- [ ] **Si elles sont sur le bon compte mais un autre téléphone** : dissocier, oublier dans le Bluetooth.
-- [ ] Désactiver le Bluetooth de l'ancien téléphone pendant toute la session.
-- [ ] Associer les lunettes au POCO dans Meta AI. Vérifier qu'un son passe dans les lunettes.
-- [ ] Lire le firmware. S'il est inférieur à V130, lancer la mise à jour **maintenant** et continuer à la section 6 en attendant.
-- [ ] Meta AI : **Réglages > Infos sur l'app**, cinq appuis sur la version, activer **Developer Mode**.
-- [ ] Dans l'assistant, **Réglages avancés > Lunettes > Connecter**. Rester dans l'application jusqu'au retour depuis Meta AI.
+**Cas A — Tupo Vision est déjà sur ce téléphone** (le plus simple)
+- [ ] Dans Tupo Vision, couper la veille. Ne rien délier, ne rien désinstaller.
+- [ ] Installer l'APK **1-PRINCIPALE** : il s'installe à côté.
+- [ ] **Réglages avancés > Lunettes > Connecter**. Meta AI s'ouvre, accepter, puis attendre le retour. Meta délie alors Tupo Vision automatiquement : c'est normal.
+- [ ] Vérifier que le retour se fait bien dans **notre** application.
 - [ ] Autoriser la caméra avec **Toujours autoriser**.
-- [ ] Meta AI : noter si la détection du port est activée. La laisser telle quelle ; la désactiver est un recours si les gestes cessent après avoir retiré puis remis les lunettes (L15).
+
+**Cas B — Tupo Vision est sur un autre téléphone, et il faut passer au POCO**
+- [ ] Photos importées, puis dissocier les lunettes dans l'ancien Meta AI et les oublier dans son Bluetooth. Couper ce Bluetooth.
+- [ ] Connecter Meta AI sur le POCO avec **le même compte**, associer les lunettes. Le même compte évite en principe la réinitialisation d'usine.
+- [ ] **Réglages > Infos sur l'app**, cinq appuis sur la version, **Developer Mode**. S'il demande une vérification, revenir à l'ancien téléphone : il reste le montage éprouvé.
+- [ ] Poursuivre comme dans le cas A. Installer aussi Tupo Vision sur le POCO.
+
+Dans les deux cas, noter si la détection du port est activée dans Meta AI et la laisser telle quelle. La désactiver est un recours si les gestes cessent après avoir retiré puis remis les lunettes (L15).
+
+**Revenir à Tupo Vision, à tout moment** : couper la veille de notre application, ouvrir Tupo Vision, toucher **Link glasses through Meta AI**, accepter dans Meta AI. Notre application est déliée mais garde ses réglages.
 
 | Problème | Essayer, dans l'ordre |
 |---|---|
-| Developer Mode n'apparaît pas ou refuse | Réseau ; compte connecté dans Meta AI = compte de test ; fermer et rouvrir Meta AI ; vérifier le statut sur le Developer Center |
-| L'enregistrement échoue | Rouvrir l'assistant et recommencer une fois ; retirer toute autre application développeur ; désactiver puis réactiver Developer Mode |
-| « Mise à jour requise sur les lunettes » | Meta AI > connexions des applications > mise à jour ; sinon APK **2-SECOURS-SDK** |
-| Lunettes connectées mais toute session refusée | Les porter, branches ouvertes ; diagnostic **Réinitialiser la session Meta** une fois ; couper et rallumer le Bluetooth du téléphone ; éteindre et rallumer les lunettes ; APK **2-SECOURS-SDK** |
-| Toujours bloqué | Journal partagé, puis réinitialisation d'usine des lunettes en dernier recours |
+| Developer Mode n'apparaît pas ou refuse | Réseau ; même compte Meta que d'habitude ; fermer et rouvrir Meta AI ; en dernier lieu, vérification d'identité Meta |
+| L'enregistrement échoue | Rouvrir l'assistant et recommencer une fois ; fermer Tupo Vision ; redémarrer le téléphone ; revenir à Tupo Vision pour savoir si la panne vient de notre application. **Ne pas désactiver Developer Mode** |
+| « Mise à jour requise sur les lunettes » | Meta AI > connexions des applications > mise à jour ; sinon APK **2-ALTERNATIVE-SDK** |
+| Lunettes connectées mais toute session refusée | Les porter, branches ouvertes ; diagnostic **Réinitialiser la session Meta** une fois ; couper et rallumer le Bluetooth du téléphone ; éteindre et rallumer les lunettes ; essayer Tupo Vision ; APK **2-ALTERNATIVE-SDK** |
+| Toujours bloqué | Journal partagé, puis retour à Tupo Vision. Pas de réinitialisation d'usine pendant la visite |
 
 **Point de contrôle** : sans session qui s'ouvre, ne pas continuer les tests de gestes. Tout le reste en dépend.
 
@@ -79,7 +84,7 @@ Ouvrir **Réglages avancés > Diagnostic**. Lunettes portées, téléphone déve
 | Test | Réussi si | Sinon |
 |---|---|---|
 | Voix française | Entendue dans les lunettes | Volume des lunettes ; sortie audio du téléphone ; réassocier en Bluetooth |
-| Flux vidéo (L2) | Images récentes, LED allumée puis éteinte | APK **2-SECOURS-SDK** |
+| Flux vidéo (L2) | Images récentes, LED allumée puis éteinte | APK **2-ALTERNATIVE-SDK** |
 | Photo (L3) | Texte lisible | Réglage **Instantané rapide** |
 | Micro (L4) | « Micro des lunettes » confirmé | Réglage **Micro du téléphone** |
 | Gemini | Réponse de test reçue | Réseau ; clé ; quota ; autre modèle |
@@ -88,7 +93,7 @@ Ouvrir **Réglages avancés > Diagnostic**. Lunettes portées, téléphone déve
 
 Démarrer avec le **bouton**. Demander « Qu'est-ce qu'il y a devant moi ? », puis faire lire le texte imprimé.
 
-Si l'image est figée ou en retard alors que le flux seul fonctionnait, la liaison Bluetooth est saturée par le micro : essayer le micro du téléphone, puis l'APK **2-SECOURS-SDK**.
+Si l'image est figée ou en retard alors que le flux seul fonctionnait, la liaison Bluetooth est saturée par le micro : essayer le micro du téléphone, puis l'APK **2-ALTERNATIVE-SDK**.
 
 ### 4.3 Choisir le geste
 
@@ -116,11 +121,12 @@ Désactiver ensuite les gestes qui ne servent pas : moins de déclenchements inv
 
 1. Couper la seule amélioration en cause dans **Réglages avancés > Fonctions expérimentales**.
 2. Activer le **Mode de compatibilité**.
-3. Installer **2-SECOURS-SDK**.
+3. Installer **2-ALTERNATIVE-SDK**, si firmware V130 et Meta AI V302 ou plus.
 4. Installer **3-ORIGINE**.
 5. Revenir avec **4-RETOUR-PRINCIPALE**.
+6. **Revenir à Tupo Vision** et repartir avec le journal. L'utilisatrice garde ce qui marchait avant la visite.
 
-Les APK s'installent **par-dessus**, dans l'ordre croissant. **Ne jamais désinstaller** : la clé, les réglages et l'enregistrement Meta seraient perdus. Avant chaque changement, partager le journal.
+Les APK s'installent **par-dessus**, dans l'ordre croissant. Avec le certificat permanent, **ne jamais désinstaller** : la clé, les réglages et la liaison seraient perdus. Sans certificat, désinstaller **notre** application seulement, puis reprendre la section 3. Avant chaque changement, partager le journal.
 
 ## 5. Configuration finale
 
@@ -139,12 +145,12 @@ Les APK s'installent **par-dessus**, dans l'ordre croissant. **Ne jamais désins
 - [ ] Application sur l'écran d'accueil, seule, en bas.
 - [ ] Code de déverrouillage simple ou empreinte enregistrée, selon ses habitudes.
 - [ ] Mises à jour automatiques de Meta AI et des lunettes : les désactiver si possible une fois la configuration stable. Une mise à jour peut casser les gestes ou couper Developer Mode. Les refaire volontairement, à distance, puis tester.
-- [ ] APK Simulation désinstallé, diagnostic non accessible depuis l'écran quotidien.
+- [ ] Tupo Vision conservé, veille coupée. APK Simulation désinstallé, diagnostic non accessible depuis l'écran quotidien.
 - [ ] Dernier journal partagé, fiche ci-dessous remplie.
 
 ## 6. Autonomie de l'utilisatrice
 
-Peut commencer pendant une mise à jour des lunettes. Téléphone en poche, **sans l'aider**, jusqu'à trois réussites de suite :
+Peut commencer pendant le test d'étui de 30 min. Téléphone en poche, **sans l'aider**, jusqu'à trois réussites de suite :
 
 - [ ] Sortir les lunettes, attendre « Lunettes prêtes ».
 - [ ] Démarrer, attendre le signal, poser une question.
