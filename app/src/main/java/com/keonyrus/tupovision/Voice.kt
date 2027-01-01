@@ -208,6 +208,10 @@ object AudioRouter {
   val isRouted: Boolean
     get() = routed
 
+  /** True while call audio really goes through the glasses, not only through call mode. */
+  val onGlasses: Boolean
+    get() = routed && onHeadset
+
   /**
    * Call-style audio for a live two-way conversation. Uses the glasses when [preferHeadset] is set
    * and they are connected, otherwise the phone's own microphone and loudspeaker. Call mode is
@@ -230,6 +234,9 @@ object AudioRouter {
     startKeepAlive()
     return false
   }
+
+  fun bluetooth(device: AudioDeviceInfo?): Boolean =
+      device?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || device?.type == AudioDeviceInfo.TYPE_BLE_HEADSET
 
   /** The glasses microphone as a recording device, or null when audio is on the phone. */
   fun inputDevice(context: Context): AudioDeviceInfo? {
@@ -261,7 +268,7 @@ object AudioRouter {
                     it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
               }.let { devices ->
                 // Prefer the glasses over an unrelated headset or car audio device.
-                devices.firstOrNull { RemoteControl.glassesName(it.productName.toString()) }
+                devices.firstOrNull { RemoteControl.isGlasses(it.productName.toString()) }
                     ?: devices.singleOrNull()
               }
             }

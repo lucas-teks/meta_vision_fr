@@ -8,10 +8,16 @@ enum class Trigger(val handsFree: Boolean) {
 
 enum class Availability { OFF, UNAVAILABLE, WAITING, UNCONFIRMED, OPERATIONAL }
 
+/** Why a trigger cannot be used. The user-facing wording is in Texts.kt. */
+enum class Why {
+  GLASSES_AWAY, NO_SESSION, NOT_ACTIVE, DENIED, PAUSED, AUDIO_ROUTE, NOTIFICATION_ACCESS,
+  MUSIC_IGNORED, KEYS_REFUSED, MIC_PAUSED, MIC_ERROR, LANGUAGE,
+}
+
 /** [lastEvent] is wall-clock time of the last real event, or null if none was ever received. */
 data class TriggerStatus(
     val availability: Availability = Availability.OFF,
-    val reason: String = "",
+    val why: Why? = null,
     val lastEvent: Long? = null,
 )
 

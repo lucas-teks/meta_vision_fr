@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Visual assistant</string>
+    <string name="media_access_name">Visual assistant, music shortcut</string>
+
+    <!-- États -->
+    <string name="stage_off">Assistant off</string>
+    <string name="stage_waiting">Waiting for the glasses</string>
+    <string name="stage_ready">Assistant ready</string>
+    <string name="stage_starting">Starting…</string>
+    <string name="stage_talking">I am listening</string>
+    <string name="stage_stopping">Stopping…</string>
+    <string name="stage_error">Something went wrong</string>
+    <string name="home_off">Touch the large button to switch the assistant on.</string>
+    <string name="home_waiting">Take the glasses out of their case and put them on.</string>
+    <string name="home_starting">Wait for the sound before you speak.</string>
+    <string name="home_talking">Speak normally. The glasses send images to Gemini.</string>
+    <string name="home_hold">Hold to open the settings</string>
+
+    <!-- Gestes disponibles -->
+    <string name="hint_tap">Double-tap the temple to speak</string>
+    <string name="hint_hold">Touch and hold the temple to speak</string>
+    <string name="hint_capture">Press the button on the glasses to speak</string>
+    <string name="hint_voice">Say “démarre la conversation”</string>
+    <string name="hint_button">Touch “Speak” to begin</string>
+    <string name="hint_repeat">I did not understand. Please repeat.</string>
+
+    <!-- Actions -->
+    <string name="action_enable">Switch on</string>
+    <string name="action_disable">Switch off</string>
+    <string name="action_talk">Speak</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_back">Back</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_internet">Internet settings</string>
+
+    <!-- Annonces prononcées -->
+    <string name="say_ready">Glasses ready</string>
+    <string name="say_connected">Glasses connected</string>
+    <string name="say_manual">Glasses connected. Use the button on the phone.</string>
+    <string name="say_battery">The glasses battery is low</string>
+
+    <!-- Notification -->
+    <string name="notification_channel">Assistant status</string>
+    <string name="notification_off">Touch here to switch your assistant back on.</string>
+    <string name="notification_lost">The assistant stopped. Touch here to switch it back on.</string>
+    <string name="notification_reboot">Your phone restarted. Touch here to switch your assistant back on.</string>
+    <string name="notification_updated">The assistant was updated. Touch here to switch it back on.</string>
+    <string name="notification_waiting">Waiting for the glasses to connect</string>
+    <string name="notification_starting">Wait for the sound before you speak</string>
+    <string name="notification_talking_live">Gemini hears you and receives the images from the glasses</string>
+    <string name="notification_talking">The assistant is listening</string>
+    <string name="notification_stopping">The microphone and camera are closing</string>
+
+    <!-- Problèmes, affichés et prononcés -->
+    <string name="problem_network">No Internet connection. Try again shortly.</string>
+    <string name="problem_quota">The free limit has been reached. Try again later.</string>
+    <string name="problem_key">The Gemini key was refused.</string>
+    <string name="problem_model">This Gemini model is not available.</string>
+    <string name="problem_service">Gemini is not answering. Try again shortly.</string>
+    <string name="problem_glasses">The glasses are not answering. Check that they are open and worn.</string>
+    <string name="problem_glasses_stuck">Switch the glasses off, then on again.</string>
+    <string name="problem_video">The glasses camera stopped. Try again.</string>
+    <string name="problem_camera_access">Camera access must be allowed in Meta AI.</string>
+    <string name="problem_microphone">The microphone is not available.</string>
+    <string name="problem_permissions">Some phone permissions are missing.</string>
+    <string name="problem_notifications">Notifications must be allowed for the assistant.</string>
+    <string name="problem_no_key">The Gemini key is missing.</string>
+    <string name="problem_sign_in">Please sign in to ChatGPT again.</string>
+    <string name="problem_background">The phone stopped the assistant. Switch it back on.</string>
+    <string name="problem_other">The request failed. Try again.</string>
+
+    <!-- Installation -->
+    <string name="setup_title">Setup</string>
+    <string name="setup_intro">These steps are needed only once. The daily screen appears when everything is ticked.</string>
+    <string name="section_connection">Glasses and permissions</string>
+    <string name="setup_permissions">Microphone and nearby devices</string>
+    <string name="setup_permissions_do">Allow</string>
+    <string name="setup_notifications">Notifications</string>
+    <string name="setup_notifications_do">Allow notifications</string>
+    <string name="setup_meta">Meta AI installed</string>
+    <string name="setup_meta_do">Get Meta AI</string>
+    <string name="setup_linked">Glasses linked to this app</string>
+    <string name="setup_link_do">Link the glasses</string>
+    <string name="setup_present">Glasses connected</string>
+    <string name="setup_absent">Glasses away or off</string>
+    <string name="setup_unlink">Unlink the glasses</string>
+    <string name="setup_unlink_warning">The assistant stops working until the glasses are linked again.</string>
+    <string name="setup_help">Help</string>
+    <string name="setup_help_text">In Meta AI, open Settings, then App info. Tap the version number five times and enable Developer Mode. Come back here to link. Only one app can be linked at a time: linking this one unlinks Tupo Vision.</string>
+
+    <!-- Assistant -->
+    <string name="section_assistant">Assistant</string>
+    <string name="key_saved">Gemini key saved</string>
+    <string name="key_missing">Gemini key needed</string>
+    <string name="key_label">Gemini key</string>
+    <string name="key_save">Save the key</string>
+    <string name="key_remove">Remove the key</string>
+    <string name="key_help">The key stays encrypted on this phone and is only sent to Google.</string>
+    <string name="chatgpt_connected">ChatGPT connected</string>
+    <string name="chatgpt_missing">ChatGPT not connected</string>
+    <string name="chatgpt_sign_in">Sign in to ChatGPT</string>
+    <string name="chatgpt_sign_out">Sign out</string>
+    <string name="model_live">Gemini Live model</string>
+    <string name="model_standard">Gemini model</string>
+    <string name="model_help">If this model is full or retired, the assistant tries another Live model.</string>
+    <string name="model_refresh">Refresh the list</string>
+    <string name="models_loading">Reading the list from Google…</string>
+    <string name="models_none">Google offers no model for this key.</string>
+    <string name="models_adjusted">The chosen model is gone. Another was selected.</string>
+    <string name="models_found">%1$d models offered by Google.</string>
+
+    <!-- Réglages -->
+    <string name="settings_title">Advanced settings</string>
+    <string name="settings_locked">Some settings are locked during a conversation or a test.</string>
+    <string name="section_standby">Standby</string>
+    <string name="set_standby">Assistant on</string>
+    <string name="set_standby_help">The assistant waits for the glasses, even with the screen off. Only you can switch it off.</string>
+    <string name="section_triggers">Triggers</string>
+    <string name="triggers_help">Each trigger starts and stops the conversation. The button and the notification always work.</string>
+    <string name="trigger_tap">Double-tap on the temple</string>
+    <string name="trigger_tap_help">Gesture provided by Meta. Still experimental.</string>
+    <string name="trigger_media">“Next track” key</string>
+    <string name="trigger_media_help">Fallback for the double-tap: Android sometimes reports it as a music key.</string>
+    <string name="trigger_music">Touch and hold with Spotify</string>
+    <string name="trigger_music_help">In Meta AI, assign touch and hold to Spotify. This turns off the double-tap and the capture button, because holding closes their connection.</string>
+    <string name="trigger_capture">Capture button</string>
+    <string name="trigger_capture_help">Experimental. The effect on the glasses’ own photos is unknown.</string>
+    <string name="trigger_voice">Voice command</string>
+    <string name="trigger_voice_help">“Démarre la conversation”, “arrête la conversation”. The microphone stays open and uses more battery.</string>
+    <string name="trigger_notification">Notification</string>
+    <string name="trigger_button">Button in the app</string>
+    <string name="music_access">Notification access, required by Android</string>
+    <string name="music_access_do">Allow this access</string>
+    <string name="music_package">Music app</string>
+    <string name="set_phone_standby">Listen with the phone microphone</string>
+    <string name="section_voice">Voice and sounds</string>
+    <string name="set_sound_signs">Sounds</string>
+    <string name="set_voice_signs">Spoken announcements</string>
+    <string name="set_phone_speaker">Announcements on the phone speaker</string>
+    <string name="set_phone_speaker_help">When off, the phone stays silent in a pocket.</string>
+    <string name="set_glasses_mic">Glasses microphone</string>
+    <string name="set_glasses_mic_help">Turn it off to try the phone microphone.</string>
+    <string name="set_speech_rate">Voice speed: %1$s×</string>
+    <string name="set_language">Language</string>
+    <string name="set_local_questions">Recognition on the phone</string>
+    <string name="set_wake_word">Optional wake word</string>
+    <string name="section_camera">Camera</string>
+    <string name="set_streaming">Continuous video</string>
+    <string name="set_streaming_help">The light on the glasses stays on during the conversation.</string>
+    <string name="set_live">Gemini Live</string>
+    <string name="set_live_help">Your voice and about one image per second are sent to Google until you stop.</string>
+    <string name="set_snapshot">Photo from a short video</string>
+    <string name="set_snapshot_help">Try this if photos fail.</string>
+    <string name="set_full_resolution">Full-resolution photos, slower</string>
+    <string name="section_reliability">Reliability</string>
+    <string name="set_silence">Stop after a silence</string>
+    <string name="silence_never">Never</string>
+    <string name="silence_minutes">%1$d min</string>
+    <string name="set_keep_awake">Reinforced standby</string>
+    <string name="set_keep_awake_help">Only if gestures are missed with the screen off. Uses more battery.</string>
+    <string name="set_compatibility">Compatibility mode</string>
+    <string name="set_compatibility_help">Restores the original behaviour: no automatic reconnection, no announcement, sound at the gesture.</string>
+    <string name="set_history">Keep recent exchanges</string>
+    <string name="set_history_help">Ten exchanges at most, encrypted on this phone. No effect with Gemini Live.</string>
+    <string name="phone_title">Phone settings</string>
+    <string name="phone_help">On Xiaomi, Redmi and POCO: allow autostart, choose “No restrictions” for the battery, then lock the app in the recent apps screen.</string>
+    <string name="phone_autostart">Autostart</string>
+    <string name="phone_battery">Battery and permissions</string>
+    <string name="section_conversation">Conversation</string>
+    <string name="type_question">Type a question</string>
+    <string name="ask">Ask</string>
+    <string name="ask_photo">Ask with photo</string>
+    <string name="you_said">You: %1$s</string>
+    <string name="it_said">Assistant: %1$s</string>
+    <string name="image_shared">Image sent to the assistant</string>
+    <string name="clear_history">Clear exchanges (%1$d)</string>
+    <string name="about">Independent open-source software, based on Tupo Vision and Meta Vision. Never rely on the assistant to cross a road, identify medicine or make a safety decision.</string>
+
+    <!-- Disponibilité des déclencheurs -->
+    <string name="available_off">Off</string>
+    <string name="available_no">Unavailable</string>
+    <string name="available_waiting">Preparing…</string>
+    <string name="available_unconfirmed">To be confirmed: no gesture received yet</string>
+    <string name="available_yes">Working</string>
+    <string name="why_glasses_away">glasses away</string>
+    <string name="why_no_session">the glasses refuse the connection</string>
+    <string name="why_not_active">the gesture does not activate</string>
+    <string name="why_denied">refused by Meta for this app or these glasses</string>
+    <string name="why_paused">paused on the glasses</string>
+    <string name="why_audio_route">phone sound does not go to the glasses</string>
+    <string name="why_notification_access">notification access missing</string>
+    <string name="why_music_ignored">playback ignored</string>
+    <string name="why_keys_refused">keys refused by Android</string>
+    <string name="why_mic_paused">microphone muted by Android</string>
+    <string name="why_mic_error">microphone unavailable</string>
+    <string name="why_language">only available in French</string>
+
+    <!-- Diagnostic -->
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="share_journal">Share the journal</string>
+    <string name="share_journal_help">The journal contains no key, image or conversation.</string>
+    <string name="section_tests">Tests</string>
+    <string name="tests_help">Every test is limited in time. None uses the Gemini quota.</string>
+    <string name="tests_need_standby">Switch the assistant on to see the real state of the triggers.</string>
+    <string name="test_running">Test running…</string>
+    <string name="test_sound">Sounds</string>
+    <string name="test_voice">Voice</string>
+    <string name="test_microphone">Microphone</string>
+    <string name="test_microphone_now">Speak for four seconds…</string>
+    <string name="test_gestures">Gestures, for 30 seconds</string>
+    <string name="test_gestures_now">Try the gestures. They are shown but start nothing.</string>
+    <string name="test_video">Video from the glasses</string>
+    <string name="test_photo">Photo</string>
+    <string name="test_gemini">Gemini key and model</string>
+    <string name="test_commands">Voice command</string>
+    <string name="test_commands_now">Say “démarre la conversation”</string>
+    <string name="test_sentence">Hello. If you hear this sentence, the voice works.</string>
+    <string name="last_event">Last gesture received: %1$s</string>
+    <string name="no_event">No gesture received on this phone</string>
+    <string name="section_state">State</string>
+    <string name="section_repair">Repair</string>
+    <string name="repair_triggers">Restart the triggers</string>
+    <string name="repair_session">Reset the Meta connection</string>
+    <string name="repair_help">Start with the triggers. The Meta connection returns within seconds.</string>
+    <string name="section_journal">Latest events</string>
+    <string name="proof_seen">Verified %1$s</string>
+    <string name="proof_failed">Failed %1$s</string>
+    <string name="proof_by_ear">Played %1$s, confirm by ear</string>
+    <string name="proof_sdk">Reported by the glasses</string>
+    <string name="proof_phone">Read on the phone</string>
+    <string name="proof_none">Not verified</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="unknown">Unknown</string>
+    <string name="none">None</string>
+    <string name="absent">Absent</string>
+    <string name="never_tested">Never tested</string>
+    <string name="diag_app">App</string>
+    <string name="diag_phone">Phone</string>
+    <string name="diag_sdk">Meta SDK</string>
+    <string name="diag_meta_ai">Meta AI app</string>
+    <string name="diag_firmware">Glasses firmware</string>
+    <string name="diag_compatible">Compatibility</string>
+    <string name="diag_permissions">Phone permissions</string>
+    <string name="diag_notifications">Notifications allowed</string>
+    <string name="diag_registration">Meta registration</string>
+    <string name="diag_connected">Glasses connected</string>
+    <string name="diag_model">Model</string>
+    <string name="diag_worn">Glasses worn</string>
+    <string name="diag_open">Temples open</string>
+    <string name="diag_battery">Glasses battery</string>
+    <string name="diag_stage">Assistant state</string>
+    <string name="diag_service">Background service</string>
+    <string name="diag_output">Sound goes to the glasses</string>
+    <string name="diag_video">Video</string>
+    <string name="diag_photo">Photo</string>
+    <string name="diag_microphone">Microphone</string>
+    <string name="diag_gemini">Gemini</string>
+    <string name="diag_problem">Latest problem</string>
+</resources>

@@ -25,7 +25,7 @@ class SpeechTurn {
 
 /** Limit recovery to one pass through each recognizer, even if the mic fails repeatedly. */
 class SpeechRecovery {
-  enum class Next { LOCAL_ENGLISH, ANDROID_DEVICE, RECONNECT, END }
+  enum class Next { LOCAL, ANDROID_DEVICE, RECONNECT, END }
   private var localAttempted = false
   private var deviceAttempted = false
   private var reconnected = false
@@ -36,10 +36,10 @@ class SpeechRecovery {
     reconnected = false
   }
 
-  fun disconnected(english: Boolean, hasDeviceService: Boolean): Next {
-    if (english && !localAttempted) {
+  fun disconnected(hasLocalModel: Boolean, hasDeviceService: Boolean): Next {
+    if (hasLocalModel && !localAttempted) {
       localAttempted = true
-      return Next.LOCAL_ENGLISH
+      return Next.LOCAL
     }
     if (hasDeviceService && !deviceAttempted) {
       deviceAttempted = true

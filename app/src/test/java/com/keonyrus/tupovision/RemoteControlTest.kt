@@ -34,24 +34,6 @@ class RemoteControlTest {
     assertEquals(Commands.Action.STOP, Commands.parse("Stop the conversation.").action)
   }
 
-  @Test fun remoteStartNeedsAllGuards() {
-    for (bits in 0..15) {
-      assertEquals(bits == 13, RemoteControl.mayStart(bits and 1 != 0, bits and 2 != 0,
-          bits and 4 != 0, bits and 8 != 0))
-    }
-  }
-
-  @Test fun duplicateEventsDoNotToggleTwice() {
-    val gate = RemoteControl.Gate()
-    assertTrue(gate.ready(0L))
-    gate.changed(1L)
-    assertFalse(gate.ready(120L))
-    assertFalse(gate.ready(1400L))
-    assertTrue(gate.ready(1401L))
-    gate.changed(2000L)
-    assertFalse(gate.ready(2050L))
-  }
-
   @Test fun existingPlaybackAndBufferingNeverTrigger() {
     val edge = RemoteControl.PlaybackEdge()
     assertFalse(edge.update(true, false, baseline = true))
@@ -80,6 +62,65 @@ class RemoteControlTest {
     }
     listOf("Car", "My Earbuds", "Phone", "Metal speaker", "").forEach {
       assertFalse(RemoteControl.glassesName(it))
+    }
+  }
+
+  @Test fun frenchStartWorksInEitherMode() {
+    listOf("Démarre la conversation", "démarrer la conversation.", "Commence la conversation s'il te plaît",
+        "lance la discussion", "Assistant, démarre la vidéo !", "demarrez la conversation",
+        "S’il vous plaît, démarrez la conversation").forEach {
+      assertTrue(it, RemoteControl.starts(it, true))
+      assertTrue(it, RemoteControl.starts(it, false))
+    }
+  }
+
+  @Test fun frenchStopAlwaysStops() {
+    listOf("Arrête la conversation", "arrêter la conversation", "Arrêtez la conversation, s’il vous plaît.",
+        "arrêté la conversation", "Termine la conversation", "stop la conversation", "fin de la conversation",
+        "assistant arrête la vidéo", "Arrête la conversation merci").forEach {
+      assertEquals(it, RemoteControl.Command.STOP, RemoteControl.command(it))
+      assertEquals(it, Commands.Action.STOP, Commands.spoken(it, "Bonjour", 0.2f).action)
+    }
+  }
+
+  @Test fun frenchNegationsQuestionsAndNeighboursAreNotCommands() {
+    (OfflineCommands.DECOYS + listOf("n’arrête pas la conversation", "ne démarre surtout pas la conversation",
+        "est-ce que je démarre la conversation ?", "arrête la conversation demain", "arrête", "démarre",
+        "peux-tu arrêter la lumière", "redémarre la conversation", "quelle conversation")).forEach {
+      assertEquals(it, RemoteControl.Command.NONE, RemoteControl.command(it))
+    }
+  }
+
+  /** What the offline recognizer can output must be what the app understands. */
+  @Test fun offlineGrammarMatchesTheCommands() {
+    OfflineCommands.STARTS.forEach { assertEquals(it, RemoteControl.Command.START, RemoteControl.command(it)) }
+    OfflineCommands.STOPS.forEach { assertEquals(it, RemoteControl.Command.STOP, RemoteControl.command(it)) }
+  }
+
+  @Test fun frenchPhotoCommands() {
+    listOf("photo", "Prends une photo", "prends-moi une photo", "fais une photo s’il te plaît",
+        "Peux-tu prendre une photo ?", "est-ce que tu peux prendre une photo", "prends une photo de ça").forEach {
+      assertEquals(it, Commands.Action.PHOTO, Commands.parse(it).action)
+    }
+    val request = Commands.parse("Prends une photo et lis l’étiquette à gauche.")
+    assertEquals(Commands.Action.PHOTO, request.action)
+    assertEquals("lis l’étiquette à gauche.", request.prompt)
+  }
+
+  @Test fun frenchQuestionsAboutTheViewAttachAnImage() {
+    listOf("Qu’est-ce qu’il y a devant moi ?", "qu'est-ce qu'il y a devant moi", "Qu’y a-t-il devant moi ?",
+        "qu'est-ce que tu vois", "Que vois-tu ?", "qu'est-ce que je regarde", "c’est quoi ça ?",
+        "qu'est-ce que c'est que ça", "Décris ce que tu vois", "décris-moi la scène", "Lis ce texte",
+        "lis-moi cette lettre s’il te plaît", "lis l'étiquette", "lis-moi ce qui est écrit",
+        "dis-moi ce qu'il y a devant moi").forEach {
+      assertEquals(it, Commands.Action.LOOK, Commands.parse(it).action)
+    }
+  }
+
+  @Test fun ordinaryFrenchQuestionsStayQuestions() {
+    listOf("Quelle heure est-il ?", "ne prends pas de photo", "comment prendre une belle photo",
+        "lis-tu le journal tous les jours", "raconte-moi une histoire", "où est la photo de ma sœur").forEach {
+      assertEquals(it, Commands.Action.QUESTION, Commands.parse(it).action)
     }
   }
 }

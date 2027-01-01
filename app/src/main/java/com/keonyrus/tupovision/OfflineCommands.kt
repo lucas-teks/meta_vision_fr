@@ -23,6 +23,24 @@ import org.vosk.Recognizer
 
 /** One offline recognizer at a time. The microphone is always released before control changes hands. */
 class OfflineCommands(private val context: Context) {
+  companion object {
+    private const val MODEL = "vosk-model-small-fr-0.22"
+
+    /** Only a French model is bundled. */
+    fun speaks(language: String): Boolean = language.substringBefore('-').equals("fr", ignoreCase = true)
+
+    val STARTS = listOf("démarre la conversation", "démarrer la conversation", "commence la conversation",
+        "commencer la conversation", "lance la conversation", "lancer la conversation",
+        "démarre la vidéo", "assistant démarre la conversation")
+    val STOPS = listOf("arrête la conversation", "arrêter la conversation", "termine la conversation",
+        "terminer la conversation", "stop la conversation", "arrête la vidéo", "assistant arrête la conversation")
+
+    /** Close sentences the recognizer must be able to hear, or it would force them into a command. */
+    val DECOYS = listOf("ne démarre pas la conversation", "n'arrête pas la conversation",
+        "comment démarrer la conversation", "comment arrêter la conversation", "je démarre la voiture",
+        "on commence la réunion", "arrête la musique", "la conversation")
+  }
+
   private val lock = Mutex()
   private var model: Model? = null
 
@@ -34,7 +52,7 @@ class OfflineCommands(private val context: Context) {
   }
 
   private suspend fun unpack(): File {
-    val name = "vosk-model-small-en-us-0.15"
+    val name = MODEL
     val target = File(context.noBackupFilesDir, name)
     if (File(target, "am/final.mdl").isFile) return target
     val temp = File(context.noBackupFilesDir, "$name.partial")
@@ -69,11 +87,7 @@ class OfflineCommands(private val context: Context) {
     lock.withLock {
       val acoustic = model ?: Model(unpack().absolutePath).also { model = it }
       currentCoroutineContext().ensureActive()
-      val grammar = JSONArray(listOf("start with video", "start conversation", "start the conversation",
-          "vision start with video", "vision start conversation", "stop the conversation",
-          "stop conversation", "end conversation", "end the conversation", "stop video",
-          "please stop the conversation", "do not start with video", "don't start with video",
-          "how do i start with video", "[unk]")).toString()
+      val grammar = JSONArray(STARTS + STOPS + DECOYS + "[unk]").toString()
       // Questions use the full vocabulary, never the command-only grammar.
       val recognizer = if (partial == null) Recognizer(acoustic, 16000f, grammar)
           else Recognizer(acoustic, 16000f)

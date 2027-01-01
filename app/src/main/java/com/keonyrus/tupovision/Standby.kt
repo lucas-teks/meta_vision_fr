@@ -9,7 +9,11 @@ enum class Talk { NONE, STARTING, LIVE, STOPPING }
 enum class Readiness { NONE, UNCONFIRMED, OPERATIONAL }
 
 /** Causes worded for the user. Technical detail belongs in the journal. */
-enum class Problem { NETWORK, QUOTA, KEY, SERVICE, GLASSES, GLASSES_STUCK, CAMERA_ACCESS, MICROPHONE, SETUP }
+enum class Problem {
+  NETWORK, QUOTA, KEY, MODEL, SERVICE,
+  GLASSES, GLASSES_STUCK, VIDEO, CAMERA_ACCESS, MICROPHONE,
+  PERMISSIONS, NOTIFICATIONS, NO_KEY, SIGN_IN, BACKGROUND, OTHER,
+}
 
 sealed interface StandbyEvent {
   data object Armed : StandbyEvent

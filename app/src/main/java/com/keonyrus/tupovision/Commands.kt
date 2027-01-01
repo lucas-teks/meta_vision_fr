@@ -14,6 +14,7 @@ object Commands {
   }
 
   const val DEFAULT_PHOTO = "Describe what is visible in the attached image and read any clear text accurately."
+  const val DEFAULT_PHOTO_FR = "Décris ce que montre l'image jointe et lis fidèlement le texte bien lisible."
   private val punctuation = Regex("""[\s,.!?…:;]+$""")
   private val spaces = Regex("""\s+""")
   private val capture = Regex(
@@ -29,6 +30,26 @@ object Commands {
       """(?:look at|read|describe) (?:this|what(?:'s| is) in front of me)(?: (?:page|sign|text|label|document))?)$""",
       RegexOption.IGNORE_CASE)
 
+  // French phrases are matched without accents or hyphens, see RemoteControl.fold.
+  private const val POLITE = "(?: s'il (?:te|vous) plait)?"
+  private val captureFr = Regex(
+      "(?:s'il (?:te|vous) plait )?(?:(?:est ce que )?(?:tu peux|vous pouvez|peux tu|pouvez vous|pourrais tu|" +
+      "pourriez vous) )?(?:me )?(?:(?:prends?|prendre|prenez|fais|faire|faites)(?: moi)? )?(?:(?:une|la|cette|en) )?" +
+      "(?:photo|photographie)(?: de (?:ca|ceci|cela|ce que je (?:vois|regarde)|ce qu'il y a devant moi))?$POLITE" +
+      "(?: (?:et|puis|et puis) (.+))?")
+  private val followUpFr = Regex("""photo(?:graphie)?\b.*?[\s,]+(?:et puis|et|puis)\s+(.+)$""",
+      setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+  private val lookFr = Regex(
+      "(?:(?:dis|dites) moi )?(?:" +
+      "(?:qu'est ce qu'il|ce qu'il) y a (?:juste )?devant(?: moi)?|qu'y a t il devant(?: moi)?|" +
+      "(?:c'est quoi|qu'est ce que c'est)(?: (?:ca|que ca|devant moi))?|" +
+      "(?:qu'est ce que|que) (?:tu vois|vous voyez|je regarde)|que (?:vois tu|voyez vous)|tu vois quoi|" +
+      "(?:decris|decrire|decrivez)(?: moi)? (?:ca|la scene|l'image|ce que tu vois|ce que je regarde|ce qu'il y a devant(?: moi)?)|" +
+      "regarde(?: (?:ca|devant moi))?|" +
+      "(?:lis|lire|lisez)(?: moi)? (?:ca|ceci|ce qui est ecrit|(?:ce|cet|cette|le|la|l'|les|ces) ?" +
+      "(?:texte|lettre|courrier|document|page|etiquette|panneau|affiche|menu|notice|journal|ecran|facture|boite)))" +
+      POLITE)
+
   fun parse(raw: String, wakeWord: String = ""): Request {
     // Ending a session must always work, even when ordinary questions need a wake word.
     if (RemoteControl.command(raw) == RemoteControl.Command.STOP) return Request(Action.STOP)
@@ -43,12 +64,20 @@ object Commands {
     if (clean.isBlank() || clean.none { it.isLetterOrDigit() }) return Request(Action.IGNORE)
     when (RemoteControl.command(clean)) {
       RemoteControl.Command.STOP -> return Request(Action.STOP)
-      RemoteControl.Command.VIDEO, RemoteControl.Command.VOICE -> return Request(Action.IGNORE)
+      RemoteControl.Command.VIDEO, RemoteControl.Command.VOICE,
+      RemoteControl.Command.START -> return Request(Action.IGNORE)
       RemoteControl.Command.NONE -> Unit
     }
     val photo = capture.matchEntire(clean)
     if (photo != null) return Request(Action.PHOTO, photo.groupValues[1].trim().ifEmpty { DEFAULT_PHOTO })
-    if (look.matches(clean)) return Request(Action.LOOK, heard)
+    val french = RemoteControl.fold(clean)
+    val photoFr = captureFr.matchEntire(french)
+    if (photoFr != null) {
+      // The follow-up question keeps its accents.
+      val question = if (photoFr.groupValues[1].isBlank()) null else followUpFr.find(heard)?.groupValues?.get(1)
+      return Request(Action.PHOTO, question?.trim()?.ifEmpty { null } ?: DEFAULT_PHOTO_FR)
+    }
+    if (look.matches(clean) || lookFr.matches(french)) return Request(Action.LOOK, heard)
     return Request(Action.QUESTION, heard)
   }
 

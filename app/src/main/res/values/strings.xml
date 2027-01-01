@@ -1,4 +1,263 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Assistant visuel</string>
+    <string name="media_access_name">Assistant visuel, raccourci musique</string>
+
+    <!-- États -->
+    <string name="stage_off">Assistant désactivé</string>
+    <string name="stage_waiting">En attente des lunettes</string>
+    <string name="stage_ready">Assistant prêt</string>
+    <string name="stage_starting">Démarrage…</string>
+    <string name="stage_talking">Je vous écoute</string>
+    <string name="stage_stopping">Arrêt…</string>
+    <string name="stage_error">Un problème est survenu</string>
+    <string name="home_off">Touchez le grand bouton pour activer l’assistant.</string>
+    <string name="home_waiting">Sortez les lunettes de leur étui et mettez-les.</string>
+    <string name="home_starting">Attendez le signal sonore avant de parler.</string>
+    <string name="home_talking">Parlez normalement. Les lunettes envoient les images à Gemini.</string>
+    <string name="home_hold">Maintenez appuyé pour ouvrir les réglages</string>
+
+    <!-- Gestes disponibles -->
+    <string name="hint_tap">Double-tapez la branche pour parler</string>
+    <string name="hint_hold">Appuyez longuement sur la branche pour parler</string>
+    <string name="hint_capture">Appuyez sur le bouton des lunettes pour parler</string>
+    <string name="hint_voice">Dites « démarre la conversation »</string>
+    <string name="hint_button">Touchez « Parler » pour commencer</string>
+    <string name="hint_repeat">Je n’ai pas compris. Répétez, s’il vous plaît.</string>
+
+    <!-- Actions -->
+    <string name="action_enable">Activer</string>
+    <string name="action_disable">Désactiver</string>
+    <string name="action_talk">Parler</string>
+    <string name="action_stop">Arrêter</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_back">Retour</string>
+    <string name="action_dismiss">Fermer</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_internet">Réglages Internet</string>
+
+    <!-- Annonces prononcées -->
+    <string name="say_ready">Lunettes prêtes</string>
+    <string name="say_connected">Lunettes connectées</string>
+    <string name="say_manual">Lunettes connectées. Utilisez le bouton du téléphone.</string>
+    <string name="say_battery">La batterie des lunettes est faible</string>
+
+    <!-- Notification -->
+    <string name="notification_channel">État de l’assistant</string>
+    <string name="notification_off">Appuyez ici pour réactiver votre assistant.</string>
+    <string name="notification_lost">L’assistant s’est arrêté. Appuyez ici pour réactiver votre assistant.</string>
+    <string name="notification_reboot">Votre téléphone a redémarré. Appuyez ici pour réactiver votre assistant.</string>
+    <string name="notification_updated">L’assistant a été mis à jour. Appuyez ici pour réactiver votre assistant.</string>
+    <string name="notification_waiting">En attente de connexion aux lunettes</string>
+    <string name="notification_starting">Attendez le signal avant de parler</string>
+    <string name="notification_talking_live">Gemini vous écoute et reçoit les images des lunettes</string>
+    <string name="notification_talking">L’assistant vous écoute</string>
+    <string name="notification_stopping">Le micro et la caméra se ferment</string>
+
+    <!-- Problèmes, affichés et prononcés -->
+    <string name="problem_network">Pas de connexion Internet. Réessayez dans un instant.</string>
+    <string name="problem_quota">Le nombre de conversations gratuites est atteint. Réessayez plus tard.</string>
+    <string name="problem_key">La clé Gemini est refusée.</string>
+    <string name="problem_model">Ce modèle Gemini n’est pas disponible.</string>
+    <string name="problem_service">Gemini ne répond pas. Réessayez dans un instant.</string>
+    <string name="problem_glasses">Les lunettes ne répondent pas. Vérifiez qu’elles sont ouvertes et portées.</string>
+    <string name="problem_glasses_stuck">Éteignez puis rallumez les lunettes.</string>
+    <string name="problem_video">La caméra des lunettes s’est arrêtée. Réessayez.</string>
+    <string name="problem_camera_access">L’accès à la caméra des lunettes doit être autorisé dans Meta AI.</string>
+    <string name="problem_microphone">Le micro n’est pas disponible.</string>
+    <string name="problem_permissions">Il manque des autorisations sur le téléphone.</string>
+    <string name="problem_notifications">Les notifications de l’assistant doivent être autorisées.</string>
+    <string name="problem_no_key">Il manque la clé Gemini.</string>
+    <string name="problem_sign_in">La connexion à ChatGPT est à refaire.</string>
+    <string name="problem_background">L’assistant a été arrêté par le téléphone. Réactivez-le.</string>
+    <string name="problem_other">La demande n’a pas abouti. Réessayez.</string>
+
+    <!-- Installation -->
+    <string name="setup_title">Installation</string>
+    <string name="setup_intro">Ces étapes ne sont nécessaires qu’une fois. L’écran quotidien apparaît quand tout est coché.</string>
+    <string name="section_connection">Lunettes et autorisations</string>
+    <string name="setup_permissions">Micro et appareils à proximité</string>
+    <string name="setup_permissions_do">Autoriser</string>
+    <string name="setup_notifications">Notifications</string>
+    <string name="setup_notifications_do">Autoriser les notifications</string>
+    <string name="setup_meta">Application Meta AI installée</string>
+    <string name="setup_meta_do">Installer Meta AI</string>
+    <string name="setup_linked">Lunettes reliées à cette application</string>
+    <string name="setup_link_do">Relier les lunettes</string>
+    <string name="setup_present">Lunettes connectées</string>
+    <string name="setup_absent">Lunettes absentes ou éteintes</string>
+    <string name="setup_unlink">Délier les lunettes</string>
+    <string name="setup_unlink_warning">L’assistant ne fonctionnera plus tant que les lunettes ne seront pas reliées de nouveau.</string>
+    <string name="setup_help">Aide</string>
+    <string name="setup_help_text">Dans Meta AI : Réglages, puis Infos sur l’application. Touchez cinq fois le numéro de version et activez le mode développeur. Revenez ici pour relier les lunettes. Une seule application peut être reliée à la fois : relier celle-ci délie Tupo Vision.</string>
+
+    <!-- Assistant -->
+    <string name="section_assistant">Assistant</string>
+    <string name="key_saved">Clé Gemini enregistrée</string>
+    <string name="key_missing">Clé Gemini à saisir</string>
+    <string name="key_label">Clé Gemini</string>
+    <string name="key_save">Enregistrer la clé</string>
+    <string name="key_remove">Supprimer la clé</string>
+    <string name="key_help">La clé reste chiffrée sur ce téléphone et n’est envoyée qu’à Google.</string>
+    <string name="chatgpt_connected">Compte ChatGPT connecté</string>
+    <string name="chatgpt_missing">Compte ChatGPT à connecter</string>
+    <string name="chatgpt_sign_in">Se connecter à ChatGPT</string>
+    <string name="chatgpt_sign_out">Se déconnecter</string>
+    <string name="model_live">Modèle Gemini Live</string>
+    <string name="model_standard">Modèle Gemini</string>
+    <string name="model_help">Si ce modèle est saturé ou retiré, l’assistant essaie un autre modèle Live.</string>
+    <string name="model_refresh">Actualiser la liste</string>
+    <string name="models_loading">Lecture de la liste chez Google…</string>
+    <string name="models_none">Google ne propose aucun modèle pour cette clé.</string>
+    <string name="models_adjusted">Le modèle choisi n’existe plus. Un autre a été sélectionné.</string>
+    <string name="models_found">%1$d modèles proposés par Google.</string>
+
+    <!-- Réglages -->
+    <string name="settings_title">Réglages avancés</string>
+    <string name="settings_locked">Certains réglages sont bloqués pendant une conversation ou un test.</string>
+    <string name="section_standby">Veille</string>
+    <string name="set_standby">Assistant activé</string>
+    <string name="set_standby_help">L’assistant attend les lunettes, même écran éteint. Il ne s’arrête que si vous le désactivez.</string>
+    <string name="section_triggers">Déclencheurs</string>
+    <string name="triggers_help">Chaque déclencheur démarre et arrête la conversation. Le bouton et la notification fonctionnent toujours.</string>
+    <string name="trigger_tap">Double-tap sur la branche</string>
+    <string name="trigger_tap_help">Geste transmis par Meta. Encore expérimental.</string>
+    <string name="trigger_media">Touche « piste suivante »</string>
+    <string name="trigger_media_help">Secours du double-tap : Android transmet parfois le geste comme une touche musicale.</string>
+    <string name="trigger_music">Appui long avec Spotify</string>
+    <string name="trigger_music_help">Dans Meta AI, attribuez l’appui long à Spotify. Ce choix désactive le double-tap et le bouton de capture : l’appui long ferme leur liaison.</string>
+    <string name="trigger_capture">Bouton de capture</string>
+    <string name="trigger_capture_help">Expérimental. L’effet sur les photos des lunettes n’est pas connu.</string>
+    <string name="trigger_voice">Commande vocale</string>
+    <string name="trigger_voice_help">« Démarre la conversation », « arrête la conversation ». Le micro reste ouvert en permanence et la batterie s’use plus vite.</string>
+    <string name="trigger_notification">Notification</string>
+    <string name="trigger_button">Bouton de l’application</string>
+    <string name="music_access">Accès aux notifications, exigé par Android</string>
+    <string name="music_access_do">Autoriser cet accès</string>
+    <string name="music_package">Application musicale</string>
+    <string name="set_phone_standby">Écouter avec le micro du téléphone</string>
+    <string name="section_voice">Voix et sons</string>
+    <string name="set_sound_signs">Signaux sonores</string>
+    <string name="set_voice_signs">Annonces vocales</string>
+    <string name="set_phone_speaker">Annonces par le haut-parleur du téléphone</string>
+    <string name="set_phone_speaker_help">Désactivé, rien n’est prononcé par le téléphone quand il est dans une poche.</string>
+    <string name="set_glasses_mic">Micro des lunettes</string>
+    <string name="set_glasses_mic_help">Désactivez-le pour essayer le micro du téléphone.</string>
+    <string name="set_speech_rate">Vitesse de la voix : %1$s×</string>
+    <string name="set_language">Langue</string>
+    <string name="set_local_questions">Reconnaissance sur le téléphone</string>
+    <string name="set_wake_word">Mot de réveil facultatif</string>
+    <string name="section_camera">Caméra</string>
+    <string name="set_streaming">Vidéo continue</string>
+    <string name="set_streaming_help">Pendant la conversation, le voyant des lunettes reste allumé.</string>
+    <string name="set_live">Gemini Live</string>
+    <string name="set_live_help">La voix et environ une image par seconde sont envoyées à Google jusqu’à l’arrêt.</string>
+    <string name="set_snapshot">Photo par courte vidéo</string>
+    <string name="set_snapshot_help">À essayer si les photos échouent.</string>
+    <string name="set_full_resolution">Photos en pleine résolution, plus lentes</string>
+    <string name="section_reliability">Fiabilité</string>
+    <string name="set_silence">Arrêt automatique après un silence</string>
+    <string name="silence_never">Jamais</string>
+    <string name="silence_minutes">%1$d min</string>
+    <string name="set_keep_awake">Veille renforcée</string>
+    <string name="set_keep_awake_help">À activer seulement si les gestes sont ignorés écran éteint. La batterie s’use plus vite.</string>
+    <string name="set_compatibility">Mode de compatibilité</string>
+    <string name="set_compatibility_help">Rétablit le fonctionnement d’origine : pas de reconnexion automatique, pas d’annonce, signal dès le geste.</string>
+    <string name="set_history">Garder les derniers échanges</string>
+    <string name="set_history_help">Dix échanges au plus, chiffrés sur ce téléphone. Sans effet avec Gemini Live.</string>
+    <string name="phone_title">Réglages du téléphone</string>
+    <string name="phone_help">Sur Xiaomi, Redmi et POCO : autorisez le démarrage automatique, choisissez « Aucune restriction » pour la batterie, puis verrouillez l’application dans l’écran des applications récentes.</string>
+    <string name="phone_autostart">Démarrage automatique</string>
+    <string name="phone_battery">Batterie et autorisations</string>
+    <string name="section_conversation">Conversation</string>
+    <string name="type_question">Écrire une question</string>
+    <string name="ask">Demander</string>
+    <string name="ask_photo">Demander avec photo</string>
+    <string name="you_said">Vous : %1$s</string>
+    <string name="it_said">Assistant : %1$s</string>
+    <string name="image_shared">Image envoyée à l’assistant</string>
+    <string name="clear_history">Effacer les échanges (%1$d)</string>
+    <string name="about">Logiciel libre indépendant, issu de Tupo Vision et de Meta Vision. Ne vous fiez jamais à l’assistant pour traverser une route, reconnaître un médicament ou prendre une décision de sécurité.</string>
+
+    <!-- Disponibilité des déclencheurs -->
+    <string name="available_off">Désactivé</string>
+    <string name="available_no">Indisponible</string>
+    <string name="available_waiting">Préparation…</string>
+    <string name="available_unconfirmed">À confirmer : aucun geste reçu pour l’instant</string>
+    <string name="available_yes">Opérationnel</string>
+    <string name="why_glasses_away">lunettes absentes</string>
+    <string name="why_no_session">les lunettes refusent la liaison</string>
+    <string name="why_not_active">le geste ne s’active pas</string>
+    <string name="why_denied">refusé par Meta pour cette application ou ces lunettes</string>
+    <string name="why_paused">en pause sur les lunettes</string>
+    <string name="why_audio_route">le son du téléphone ne va pas vers les lunettes</string>
+    <string name="why_notification_access">accès aux notifications manquant</string>
+    <string name="why_music_ignored">lecture ignorée</string>
+    <string name="why_keys_refused">touches refusées par Android</string>
+    <string name="why_mic_paused">micro coupé par Android</string>
+    <string name="why_mic_error">micro indisponible</string>
+    <string name="why_language">disponible seulement en français</string>
+
+    <!-- Diagnostic -->
+    <string name="diagnostics_title">Diagnostic</string>
+    <string name="share_journal">Partager le journal</string>
+    <string name="share_journal_help">Le journal ne contient ni clé, ni image, ni conversation.</string>
+    <string name="section_tests">Tests</string>
+    <string name="tests_help">Chaque test est limité dans le temps. Aucun ne consomme le quota Gemini.</string>
+    <string name="tests_need_standby">Activez l’assistant pour voir l’état réel des déclencheurs.</string>
+    <string name="test_running">Test en cours…</string>
+    <string name="test_sound">Signaux sonores</string>
+    <string name="test_voice">Voix française</string>
+    <string name="test_microphone">Micro</string>
+    <string name="test_microphone_now">Parlez pendant quatre secondes…</string>
+    <string name="test_gestures">Gestes, pendant 30 secondes</string>
+    <string name="test_gestures_now">Essayez les gestes. Ils s’affichent sans démarrer de conversation.</string>
+    <string name="test_video">Vidéo des lunettes</string>
+    <string name="test_photo">Photo</string>
+    <string name="test_gemini">Clé et modèle Gemini</string>
+    <string name="test_commands">Commande vocale</string>
+    <string name="test_commands_now">Dites « démarre la conversation »</string>
+    <string name="test_sentence">Bonjour. Si vous entendez cette phrase, la voix fonctionne.</string>
+    <string name="last_event">Dernier geste reçu : %1$s</string>
+    <string name="no_event">Aucun geste reçu sur ce téléphone</string>
+    <string name="section_state">État</string>
+    <string name="section_repair">Réparer</string>
+    <string name="repair_triggers">Relancer les déclencheurs</string>
+    <string name="repair_session">Réinitialiser la liaison Meta</string>
+    <string name="repair_help">Commencez par les déclencheurs. La liaison Meta se rétablit en quelques secondes.</string>
+    <string name="section_journal">Derniers événements</string>
+    <string name="proof_seen">Vérifié le %1$s</string>
+    <string name="proof_failed">Échec le %1$s</string>
+    <string name="proof_by_ear">Joué le %1$s, à confirmer à l’oreille</string>
+    <string name="proof_sdk">Annoncé par les lunettes</string>
+    <string name="proof_phone">Lu sur le téléphone</string>
+    <string name="proof_none">Non vérifié</string>
+    <string name="yes">Oui</string>
+    <string name="no">Non</string>
+    <string name="unknown">Inconnu</string>
+    <string name="none">Aucun</string>
+    <string name="absent">Absente</string>
+    <string name="never_tested">Jamais testé</string>
+    <string name="diag_app">Application</string>
+    <string name="diag_phone">Téléphone</string>
+    <string name="diag_sdk">SDK Meta</string>
+    <string name="diag_meta_ai">Application Meta AI</string>
+    <string name="diag_firmware">Logiciel des lunettes</string>
+    <string name="diag_compatible">Compatibilité</string>
+    <string name="diag_permissions">Autorisations du téléphone</string>
+    <string name="diag_notifications">Notifications autorisées</string>
+    <string name="diag_registration">Liaison Meta</string>
+    <string name="diag_connected">Lunettes connectées</string>
+    <string name="diag_model">Modèle</string>
+    <string name="diag_worn">Lunettes portées</string>
+    <string name="diag_open">Branches ouvertes</string>
+    <string name="diag_battery">Batterie des lunettes</string>
+    <string name="diag_stage">État de l’assistant</string>
+    <string name="diag_service">Service en arrière-plan</string>
+    <string name="diag_output">Son dirigé vers les lunettes</string>
+    <string name="diag_video">Vidéo</string>
+    <string name="diag_photo">Photo</string>
+    <string name="diag_microphone">Micro</string>
+    <string name="diag_gemini">Gemini</string>
+    <string name="diag_problem">Dernier problème</string>
 </resources>
