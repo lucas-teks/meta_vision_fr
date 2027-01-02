@@ -3,8 +3,12 @@ package com.keonyrus.tupovision
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -18,6 +22,7 @@ import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.content.ContextCompat
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.selectors.DeviceSelector
@@ -376,6 +381,11 @@ object Engine {
     mapOf("continuous_video" to true, "gemini_live_video" to true, "live_mode" to true,
         "local_questions" to false, "voice_control" to false)
         .forEach { (key, value) -> if (!prefs.contains(key)) edit.putBoolean(key, value) }
+    // Once only: the former default may have been saved without anyone choosing it.
+    if (!prefs.contains("live_default_4")) {
+      edit.putBoolean("live_default_4", true)
+      if (prefs.getString("gemini_live_model", null) == GeminiLive.PREVIOUS_MODEL) edit.remove("gemini_live_model")
+    }
     edit.apply()
   }
 
@@ -1436,7 +1446,29 @@ object Engine {
 
   // ---- calls and audio devices ----
 
+  /**
+   * For a headset, a conversation is a phone call, and its gesture to hang up only closes the sound
+   * link. Without this, the assistant would go on with the microphone of the phone, in a pocket.
+   */
+  private fun watchHangUp() {
+    var connected = false
+    ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        connected = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothHeadset.STATE_AUDIO_CONNECTED
+        if (connected || !machine.talking || !AudioRouter.onGlasses || _state.value.compatibility) return
+        scope.launch {
+          // A weak link may come back by itself, and glasses put away are reported by Meta instead.
+          delay(700)
+          if (connected || !machine.talking || !AudioRouter.onGlasses) return@launch
+          Journal.add(Ev.AUDIO, "liaison du micro fermée")
+          if (MediaWatch.bluetoothOutputs(app).isNotEmpty()) press(Trigger.MEDIA, want = false)
+        }
+      }
+    }, IntentFilter(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+  }
+
   private fun watchAudio() {
+    watchHangUp()
     val audio = app.getSystemService(AudioManager::class.java)
     audio.addOnModeChangedListener(app.mainExecutor) { mode ->
       if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL) interrupted("appel")
@@ -2130,7 +2162,8 @@ object Engine {
 
   /** Quotas and retirements are per model, so another Live model may still answer. */
   private fun nextLiveModel(): String? =
-      (_state.value.geminiModels.filter { it.live }.map { it.id }.ifEmpty { GeminiLive.KNOWN_MODELS })
+      GeminiModel.liveOrder(_state.value.geminiModels.filter { it.live }.map { it.id }
+          .ifEmpty { GeminiLive.KNOWN_MODELS })
           .firstOrNull { it !in liveTried }
 
   private class LiveEvents : GeminiLive.Events {

@@ -93,6 +93,8 @@ Parcours d'une conversation : geste → `Engine.gesture` → `press` → `Arbite
 
 L'ordre « vidéo d'abord, micro Bluetooth ensuite » est **volontaire** : ouvrir le micro avant la session fait refuser la session par les lunettes ([issue #192](https://github.com/meta/meta-wearables-dat-android/issues/192)).
 
+**Pendant une conversation, le micro Bluetooth est une liaison d'appel.** Pour le casque ou les lunettes, c'est un appel téléphonique : leurs gestes changent de rôle, et « raccrocher » ne fait que couper cette liaison (`Engine.watchHangUp`).
+
 ## Android expliqué à un développeur frontend
 
 - **Service de premier plan** : processus que le système accepte de garder vivant en échange d'une notification visible. Sans lui, l'application est suspendue écran éteint.
@@ -145,6 +147,7 @@ Décision : **1.0.1 par défaut**, car c'est la version de Tupo Vision, qui fonc
 - **Conditions d'utilisation** ([texte](https://aistudio.google.com/docs/terms), lu le 1er janvier 2027) : « You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom. » L'usage gratuit par une tierce personne en France est donc contractuellement douteux. La décision appartient au mainteneur. **N'activer aucune facturation.**
 - Ces conditions interdisent aussi l'avis médical et imposent 18 ans ou plus.
 - Données : dans l'EEE, Google applique au palier gratuit les règles des services payants, sans usage pour améliorer ses produits. Les échanges restent journalisés un temps limité.
+- Modèle par défaut : `gemini-4-live`, stable depuis le 2 décembre 2026, présenté par Google comme le remplaçant de `gemini-3.8-live` (défaut de l'application d'origine, conservé en second choix). Palier gratuit : 65 000 jetons par minute, aucune limite de requêtes affichée ([limites](https://aistudio.google.com/docs/rate-limits), lu le 2 janvier 2027). `gemini-live-1` est le modèle conseillé par Google pour la production, mais son palier gratuit est plus étroit.
 - Quotas gratuits relevés : `gemini-live-1`, 5 requêtes par minute et **20 par jour**. Pour les autres modèles, lire AI Studio. Le modèle doit rester configurable.
 - Inactivité de 120 s : fermeture `1008`, traitée comme une fin normale si la conversation avait commencé (`LiveEnd.kt`).
 - Quota épuisé ou modèle retiré : essai automatique d'un autre modèle Live, puis message prononcé.

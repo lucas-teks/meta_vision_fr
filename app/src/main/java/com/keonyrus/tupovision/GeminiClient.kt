@@ -31,9 +31,14 @@ data class GeminiModel(val id: String, val title: String, val standard: Boolean,
   fun supports(isLive: Boolean) = if (isLive) live else standard
 
   companion object {
+    /** Models known to hold a conversation come first. */
+    fun liveOrder(ids: List<String>): List<String> =
+        GeminiLive.KNOWN_MODELS.filter { it in ids } + ids.filter { it !in GeminiLive.KNOWN_MODELS }
+
     fun preferred(all: List<GeminiModel>, saved: String, live: Boolean): String {
       val compatible = all.filter { it.supports(live) }
       if (compatible.any { it.id == saved }) return saved
+      if (live) GeminiLive.KNOWN_MODELS.firstOrNull { id -> compatible.any { it.id == id } }?.let { return it }
       return compatible.sortedBy { model ->
         val id = model.id
         (if ("flash" in id) 0 else 4) + (if ("preview" in id || "exp" in id) 2 else 0) +
@@ -87,7 +92,9 @@ class GeminiClient(
         if (!id.matches(Regex("[a-zA-Z0-9_.-]+"))) continue
         val methods = row.optJSONArray("supportedGenerationMethods") ?: JSONArray()
         val actions = (0 until methods.length()).map { methods.optString(it).lowercase() }
-        val live = "bidigeneratecontent" in actions
+        // Live models that only translate or write down speech cannot hold a conversation.
+        val live = "bidigeneratecontent" in actions &&
+            !Regex("(^|-)(translate|transcribe)(-|$)").containsMatchIn(id)
         val standard = "generatecontent" in actions &&
             !Regex("(^|-)(tts|embedding|image|imagen|native-audio)(-|$)").containsMatchIn(id)
         found[id] = GeminiModel(id, row.optString("displayName").ifBlank { id }, standard, live)

@@ -76,9 +76,11 @@ class GeminiLive(
   }
 
   companion object {
-    const val MODEL = "gemini-3.8-live"
-    /** Tried in this order when the account's own model list is not known. */
-    val KNOWN_MODELS = listOf(MODEL, "gemini-4-live", "gemini-live-1")
+    const val MODEL = "gemini-4-live"
+    /** The default before, and still a good second choice. */
+    const val PREVIOUS_MODEL = "gemini-3.8-live"
+    /** Tried in this order, before any other Live model of the account. */
+    val KNOWN_MODELS = listOf(MODEL, PREVIOUS_MODEL, "gemini-live-1")
     private const val URL =
         "wss://generativelanguage.googleapis.com/ws/" +
             "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"

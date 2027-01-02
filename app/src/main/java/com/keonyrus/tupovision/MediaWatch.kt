@@ -214,7 +214,8 @@ object MediaWatch {
           if (!state.standby || !state.mediaControl || !state.hasActiveDevice) return ignored("inactif")
           if (!freshKey(key.eventTime, SystemClock.uptimeMillis())) return ignored("trop ancien")
           val call = callRoute(app)
-          if (!glassesOutput(app) && (call == null || !RemoteControl.isGlasses(call))) {
+          // Stopping is always allowed: the sound may already have left the glasses by then.
+          if (!state.running && !glassesOutput(app) && (call == null || !RemoteControl.isGlasses(call))) {
             return ignored("son hors des lunettes")
           }
           return Engine.gesture(Trigger.MEDIA)
