@@ -27,6 +27,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Bouton de capture | oui | oui | non | non | non |
 | Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | POCO, reconnaissance seule |
 | Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | POCO, simulation |
+| Prévenir sans attendre de question (vidéo proactive) | oui | non | oui, message d'ouverture et consignes | à lancer, demande seulement | non |
 | Repli de modèle, quota, clé, réseau | oui | oui | oui, `GeminiLiveTest` | non | non |
 | Gemini standard, erreurs et reprises | oui | oui | oui, HTTP simulé | non | non |
 | Photo autonome, courte vidéo | oui | oui | partiel | non | non |
@@ -54,6 +55,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 - Geste du casque Sony avec `versionCode` 220 : glisser vers l'avant démarre, double-tap arrête, téléphone verrouillé compris. C'est le fonctionnement du casque : hors conversation, son double-tap envoie « Lecture », que l'application ignore ; en conversation, il raccroche, et le glissé n'envoie rien.
 - Application fermée trois fois **par le mainteneur** depuis les applications récentes : l'assistant s'arrête, et rouvrir l'application rétablit la veille. Aucune fermeture spontanée par HyperOS constatée à ce jour, mais aucune longue veille non plus (P11, P22).
 - `gemini-4-live`, choisi dans les réglages : conversation réussie (rapporté par le mainteneur, `versionCode` 190).
+- « Dis-moi dès que tu aperçois le piano », avec `gemini-4-live` : l'assistant n'a jamais parlé de lui-même (rapporté par le mainteneur). L'application n'activait pas la vidéo proactive et ses consignes interdisaient de parler sans question. Un réglage l'active désormais, coupé par défaut ; à essayer (P24).
 - Photo simulée : `CAPTURE_FAILURE`, cause non vérifiée, sans effet sur les conversations.
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
@@ -159,6 +161,7 @@ Dans ce tableau, « plier » veut dire **Plier (étui)** puis **Éteindre**, et 
 | P21 | Journal | Partager après P1 à P18, relire | Utile, sans clé, phrase prononcée ni image | — | |
 | P22 | Batterie | Veille 8 h, lunettes simulées absentes | Consommation notée | — | |
 | P23 | Réseau mobile, sans carte SIM | POCO sur le partage de connexion d'un autre téléphone en 4G ou 5G, 3 conversations, dont une en marchant | Réponses sans coupure ; relever la consommation de l'application dans les réglages Android | Départ, arrêt | |
+| P24 | Prévenir sans question | **Réglages avancés > Caméra**, activer **Prévenir sans attendre de question**. Demander « Dis-moi dès que tu vois le piano », marcher sans parler, montrer l'objet 5 s. Trois essais, dont un où l'objet n'apparaît jamais. Puis une conversation ordinaire de 2 min | L'assistant prévient en quelques secondes, se tait sinon. Dans le journal : « réponse sans question entendue » et le nombre de jetons (65 000 par minute au plus en gratuit) | — | |
 
 Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
 

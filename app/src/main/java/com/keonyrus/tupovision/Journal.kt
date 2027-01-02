@@ -103,7 +103,7 @@ object Journal {
       memory.edit().putLong("exit_seen", exits.maxOf { it.timestamp }).apply()
       exits.sortedBy { it.timestamp }.forEach {
         add(Ev.PREVIOUS_EXIT, "${clock.format(Date(it.timestamp))}, ${exitReason(it)}, " +
-            "priorité ${it.importance}" + (it.description?.let { words -> ", $words" } ?: ""))
+            "priorité ${it.importance}" + (it.description?.takeIf(String::isNotBlank)?.let { words -> ", $words" } ?: ""))
       }
     }
   }

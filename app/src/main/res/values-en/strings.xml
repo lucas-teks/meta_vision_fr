@@ -156,6 +156,8 @@
     <string name="set_streaming_help">The light on the glasses stays on during the conversation.</string>
     <string name="set_live">Gemini Live</string>
     <string name="set_live_help">Your voice and about one image per second are sent to Google until you stop.</string>
+    <string name="set_watch">Speak up without being asked</string>
+    <string name="set_watch_help">Experimental. After “Tell me when you see the piano”, the assistant speaks as soon as it thinks it sees it. It can be wrong or stay silent: never rely on it for a danger. Only with Gemini 4 Live and Gemini Live 1. Uses the free quota faster.</string>
     <string name="set_snapshot">Photo from a short video</string>
     <string name="set_snapshot_help">Try this if photos fail.</string>
     <string name="set_full_resolution">Full-resolution photos, slower</string>

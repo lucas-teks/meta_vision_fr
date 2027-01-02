@@ -138,6 +138,10 @@ def run():
         shot("reglages-%d" % (index + 2))
     for _ in range(9):
         shell("input swipe 500 500 500 1900 150")
+    tap("Prévenir sans attendre", scrolls=14)
+    shot("reglages-prevenir")
+    for _ in range(9):
+        shell("input swipe 500 500 500 1900 150")
     tap("Diagnostic")
     time.sleep(2)
     shot("diagnostic")
@@ -154,6 +158,19 @@ def run():
     shot("accueil-grande-police")
     confirm("the main button fits in the largest print", bool(find("Parler")))
     shell("settings put system font_scale 1.0")
+    time.sleep(2)
+
+    server = out / "server.txt"
+    confirm("the assistant waits for a question unless told otherwise", "proactiveVideo" not in server.read_text())
+    at = mark()
+    act("TAP")
+    expect("a conversation starts with the assistant free to speak first", "peut parler en premier", at, 60)
+    expect("it is accepted", "Conversation active", at, 60)
+    confirm("Gemini is asked for proactive video", "'proactiveVideo': True" in server.read_text())
+    time.sleep(2)
+    at = mark()
+    act("TAP")
+    expect("it stops as usual", "Conversation terminée", at)
     time.sleep(2)
 
     shell("cmd connectivity airplane-mode enable")

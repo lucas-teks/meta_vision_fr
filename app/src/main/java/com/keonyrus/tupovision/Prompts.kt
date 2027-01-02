@@ -25,14 +25,32 @@ object Prompts {
       "blurred, dark, missing or unclear, say so. Never present yourself as reliable for crossing a road, " +
       "identifying medicine or any safety decision, and do not give medical advice. "
 
-  fun live(language: String): String =
+  /** [watching] is true when the model may speak first. Otherwise it must not promise to. */
+  fun live(language: String, watching: Boolean = false): String =
       if (french(language)) FRENCH +
           "Tu entends sa voix et tu reçois en continu les images de ce qu'elle regarde. Sers-toi toujours de " +
           "l'image la plus récente. Ne décris pas la scène tant qu'elle ne le demande pas. Réponds seulement " +
-          "à ce qui t'est adressé. Ne dis jamais qu'une photo ou un fichier a été enregistré."
+          "à ce qui t'est adressé. Ne dis jamais qu'une photo ou un fichier a été enregistré. " +
+          (if (watching) "Il y a une seule exception au silence. Si elle te demande de la prévenir quand tu " +
+              "verras quelque chose, accepte en quelques mots, puis cherche cette chose dans chaque nouvelle " +
+              "image. Dès que tu la vois, parle aussitôt, sans attendre de question : dis que tu la vois et " +
+              "où elle se trouve. Préviens une seule fois, puis de nouveau seulement si la chose a disparu et " +
+              "revient. Tant que tu ne la vois pas, ne dis rien. Arrête de chercher quand elle te le dit. " +
+              "Si elle te demande de surveiller un danger, comme une voiture, un feu ou une marche, réponds " +
+              "que tu peux le manquer et qu'elle ne doit pas compter sur toi."
+          else "Tu ne peux pas parler en premier. Si elle te demande de la prévenir quand tu verras quelque " +
+              "chose, ne le promets pas : dis-lui de te reposer la question en regardant autour d'elle.")
       else ENGLISH +
           "You receive live audio and frames from the glasses. Always use the newest frame. Respond only to " +
-          "speech directed to you. Never claim a file was saved."
+          "speech directed to you. Never claim a file was saved. " +
+          (if (watching) "There is one exception. If the user asks to be told when something comes into view, " +
+              "agree briefly, then look for it in every new frame. As soon as you see it, speak at once " +
+              "without waiting for a question: say that you see it and where. Say it once, and again only if " +
+              "it went away and came back. Stay silent until then. Stop when told to. If asked to watch for " +
+              "a danger such as a car, a traffic light or a step, say that you can miss it and must not be " +
+              "relied upon."
+          else "You cannot speak first. If asked to tell the user when something comes into view, do not " +
+              "promise it: invite them to ask again while looking around.")
 
   fun turn(language: String, hasImage: Boolean): String =
       if (french(language)) FRENCH +

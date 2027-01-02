@@ -283,6 +283,10 @@ private fun CameraSettings(state: UiState) {
       if (state.liveMode) {
         Toggle(R.string.set_live, state.shareLive, !state.locked, Engine::setShareLive)
         Hint(R.string.set_live_help)
+        if (state.shareLive) {
+          Toggle(R.string.set_watch, state.watchVideo, !state.locked, Engine::setWatchVideo)
+          Hint(R.string.set_watch_help)
+        }
       }
     } else {
       Toggle(R.string.set_snapshot, state.quickSnapshot, !state.locked, Engine::setQuickSnapshot)

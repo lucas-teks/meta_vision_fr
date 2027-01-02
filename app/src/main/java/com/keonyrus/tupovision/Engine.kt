@@ -113,6 +113,8 @@ data class UiState(
     val phoneSpeaker: Boolean = false,
     val keepHistory: Boolean = false,
     val keepAwake: Boolean = false,
+    /** Gemini Live may speak first when it sees what it was asked to look out for. */
+    val watchVideo: Boolean = false,
     /** Minutes without speech before a live conversation ends by itself. 0 never ends it. */
     val silenceMinutes: Int = 3,
     /** Restores how the original app behaved, should an improvement cause trouble on site. */
@@ -255,6 +257,10 @@ object Engine {
   private var liveHandle: String? = null
   private var liveAttempt = 0
   private var liveBasic = false
+  /** Google refused the setting that lets the model speak first; the others may still be fine. */
+  private var liveWatchRefused = false
+  private var liveAnswers = 0
+  private var liveTokens = 0
   private var liveModel: String? = null
   private val liveTried = mutableSetOf<String>()
   private var liveTurnDone = true
@@ -352,6 +358,7 @@ object Engine {
           phoneSpeaker = prefs.getBoolean("phone_speaker", Simulation.ENABLED),
           keepHistory = prefs.getBoolean("keep_history", false),
           keepAwake = prefs.getBoolean("keep_awake", false),
+          watchVideo = prefs.getBoolean("watch_video", false),
           silenceMinutes = prefs.getInt("silence_minutes", 3),
           compatibility = prefs.getBoolean("compatibility_mode", false),
           setupDone = prefs.getBoolean("setup_done", false),
@@ -689,6 +696,11 @@ object Engine {
     if (_state.value.locked || !_state.value.streaming || !_state.value.liveMode) return
     update { it.copy(shareLive = value) }
     prefs().edit().putBoolean("gemini_live_video", value).apply()
+  }
+
+  fun setWatchVideo(value: Boolean) {
+    if (_state.value.locked) return
+    setFlag("watch_video", value) { it.copy(watchVideo = value) }
   }
 
   fun setQuickSnapshot(value: Boolean) {
@@ -1642,7 +1654,11 @@ object Engine {
     liveHandle = null
     liveModel = null
     liveBasic = false
+    liveWatchRefused = false
     liveTried.clear()
+    if (liveAnswers > 0) Journal.add(Ev.GEMINI, "$liveAnswers réponses, $liveTokens jetons")
+    liveAnswers = 0
+    liveTokens = 0
     // A low rate here means that the microphone starves the video on the shared Bluetooth link.
     if (feedSeen) feed?.takeIf { it.count > 0 }?.let {
       Journal.add(Ev.CAMERA, "${it.count} images en ${(SystemClock.elapsedRealtime() - feedSince) / 1000} s, ${it.info}")
@@ -2135,14 +2151,17 @@ object Engine {
     val events = LiveEvents()
     val model = liveModel ?: _state.value.geminiLiveModel
     liveTried += model
+    val watching = _state.value.watchVideo && !_state.value.compatibility && !liveBasic &&
+        !liveWatchRefused && GeminiLive.canWatch(model)
     val session = GeminiLive(
         network = googleNetwork,
         selectedModel = model,
         apiKey = key,
-        instructions = Prompts.live(speechLanguage()),
+        instructions = Prompts.live(speechLanguage(), watching),
         language = speechLanguage(),
         resumeHandle = liveHandle,
         fullSetup = !liveBasic,
+        watching = watching,
         bargeIn = true,
         inputDevice = AudioRouter.inputDevice(app),
         callAudio = AudioRouter.isRouted,
@@ -2151,7 +2170,7 @@ object Engine {
     )
     events.owner = session
     live = session
-    Journal.add(Ev.GEMINI, "connexion $model")
+    Journal.add(Ev.GEMINI, "connexion $model" + if (watching) ", peut parler en premier" else "")
     update { it.copy(phase = Phase.CONNECTING, requestStatus = "Connecting to Gemini Live") }
     liveTimer = scope.launch {
       delay(18_000)
@@ -2203,6 +2222,7 @@ object Engine {
     }
 
     override fun onModelText(delta: String) = onMain {
+      if (liveTurnDone && owner.watching) Journal.add(Ev.GEMINI, "réponse sans question entendue")
       if (liveTurnDone) update { it.copy(question = "", answer = delta) }
       else update { it.copy(answer = it.answer + delta) }
       liveTurnDone = false
@@ -2214,6 +2234,7 @@ object Engine {
     }
 
     override fun onTurnComplete() = onMain { liveTurnDone = true; liveAttempt = 0 }
+    override fun onTokens(count: Int) = onMain { liveAnswers++; liveTokens += count }
     override fun onResumeHandle(handle: String) = onMain { liveHandle = handle }
 
     override fun onGoAway() = onMain {
@@ -2260,7 +2281,7 @@ object Engine {
           again(1000L * liveAttempt)
         }
         LiveEnd.Next.RETRY_BASIC -> {
-          liveBasic = true
+          if (owner.watching) liveWatchRefused = true else liveBasic = true
           liveHandle = null
           again(300)
         }

@@ -43,6 +43,8 @@ class GeminiLive(
     private val resumeHandle: String?,
     /** False sends only the fields every Live model accepts, as a fallback when setup is refused. */
     private val fullSetup: Boolean,
+    /** Lets the model speak first when the picture shows what it was asked to look out for. */
+    val watching: Boolean,
     /** When false the microphone is silenced while the model speaks, for setups with echo. */
     private val bargeIn: Boolean,
     private val inputDevice: AudioDeviceInfo?,
@@ -60,6 +62,9 @@ class GeminiLive(
     fun onModelSpeaking(speaking: Boolean)
 
     fun onTurnComplete()
+
+    /** What Google counted for one answer. The free tier is limited per minute. */
+    fun onTokens(count: Int)
 
     fun onResumeHandle(handle: String)
 
@@ -81,13 +86,18 @@ class GeminiLive(
     const val PREVIOUS_MODEL = "gemini-3.8-live"
     /** Tried in this order, before any other Live model of the account. */
     val KNOWN_MODELS = listOf(MODEL, PREVIOUS_MODEL, "gemini-live-1")
+    /** Other models refuse proactive video: https://aistudio.google.com/docs/live-api/capabilities. */
+    private val WATCHING_MODELS = setOf(MODEL, "gemini-live-1")
+
+    fun canWatch(model: String) = model in WATCHING_MODELS
+
     private const val URL =
         "wss://generativelanguage.googleapis.com/ws/" +
             "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
     /** The first message. [full] adds what a model may refuse: language, transcripts, resumption. */
     fun setupMessage(model: String, instructions: String, language: String, resumeHandle: String?,
-        full: Boolean): String {
+        full: Boolean, watching: Boolean = false): String {
       val generation = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
       if (full && language.isNotBlank()) {
         generation.put("speechConfig", JSONObject().put("languageCode", language))
@@ -104,6 +114,9 @@ class GeminiLive(
             .put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             .put("sessionResumption",
                 if (resumeHandle != null) JSONObject().put("handle", resumeHandle) else JSONObject())
+        // Off unless asked for. Proactive video is only accepted together with proactive audio.
+        if (watching) setup.put("proactivity",
+            JSONObject().put("proactiveAudio", true).put("proactiveVideo", true))
       }
       return JSONObject().put("setup", setup).toString()
     }
@@ -184,7 +197,8 @@ class GeminiLive(
       object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
           if (stopped) webSocket.cancel()
-          else webSocket.send(setupMessage(selectedModel, instructions, language, resumeHandle, fullSetup))
+          else webSocket.send(setupMessage(selectedModel, instructions, language, resumeHandle, fullSetup,
+              watching))
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -247,6 +261,7 @@ class GeminiLive(
       if (!said.isNullOrEmpty()) events.onModelText(said)
       if (content.optBoolean("turnComplete")) events.onTurnComplete()
     }
+    message.optJSONObject("usageMetadata")?.optInt("totalTokenCount")?.takeIf { it > 0 }?.let(events::onTokens)
     val resumption = message.optJSONObject("sessionResumptionUpdate")
     if (resumption != null) {
       val handle = resumption.optString("newHandle")

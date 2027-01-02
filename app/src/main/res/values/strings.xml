@@ -156,6 +156,8 @@
     <string name="set_streaming_help">Pendant la conversation, le voyant des lunettes reste allumé.</string>
     <string name="set_live">Gemini Live</string>
     <string name="set_live_help">La voix et environ une image par seconde sont envoyées à Google jusqu’à l’arrêt.</string>
+    <string name="set_watch">Prévenir sans attendre de question</string>
+    <string name="set_watch_help">Essai. Après « Dis-moi dès que tu vois le piano », l’assistant parle dès qu’il pense le voir. Il peut se tromper ou ne rien dire : ne jamais s’y fier pour un danger. Seulement avec Gemini 4 Live et Gemini Live 1. Consomme plus vite le quota gratuit.</string>
     <string name="set_snapshot">Photo par courte vidéo</string>
     <string name="set_snapshot_help">À essayer si les photos échouent.</string>
     <string name="set_full_resolution">Photos en pleine résolution, plus lentes</string>

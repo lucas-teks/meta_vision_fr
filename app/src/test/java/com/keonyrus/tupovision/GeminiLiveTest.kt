@@ -59,8 +59,26 @@ class GeminiLiveTest {
     assertFalse(basic.getJSONObject("generationConfig").has("speechConfig"))
   }
 
+  @Test fun speakingFirstIsAskedForOnlyWhenChosen() {
+    fun setup(full: Boolean, watching: Boolean) =
+        JSONObject(GeminiLive.setupMessage("m", "consigne", "fr-FR", null, full, watching)).getJSONObject("setup")
+    assertFalse(setup(full = true, watching = false).has("proactivity"))
+    assertFalse(setup(full = false, watching = true).has("proactivity"))
+    val asked = setup(full = true, watching = true).getJSONObject("proactivity")
+    assertTrue(asked.getBoolean("proactiveVideo"))
+    assertTrue(asked.getBoolean("proactiveAudio"))
+    assertTrue(GeminiLive.canWatch(GeminiLive.MODEL))
+    assertFalse(GeminiLive.canWatch(GeminiLive.PREVIOUS_MODEL))
+  }
+
+  @Test fun theAssistantNeverPromisesToSpeakFirstWhenItCannot() {
+    assertTrue("Tu ne peux pas parler en premier" in Prompts.live("fr-FR"))
+    assertFalse("Tu ne peux pas parler en premier" in Prompts.live("fr-FR", watching = true))
+    assertTrue("ne doit pas compter sur toi" in Prompts.live("fr-FR", watching = true))
+  }
+
   @Test fun instructionsKeepTheSafetyLimits() {
-    for (text in listOf(Prompts.live("fr-FR"), Prompts.turn("fr-FR", true), Prompts.turn("fr-FR", false))) {
+    for (text in listOf(Prompts.live("fr-FR"), Prompts.live("fr-FR", watching = true), Prompts.turn("fr-FR", true), Prompts.turn("fr-FR", false))) {
       for (word in listOf("français", "N'invente jamais", "traverser une route", "médicament", "avis médical")) {
         assertTrue(word, word in text)
       }

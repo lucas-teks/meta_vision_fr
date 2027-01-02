@@ -13,7 +13,8 @@ async def session(socket):
             data = json.loads(message)
             if "setup" in data:
                 config = data["setup"]["generationConfig"]
-                print("SETUP", data["setup"]["model"], config.get("speechConfig"), flush=True)
+                print("SETUP", data["setup"]["model"], config.get("speechConfig"),
+                      data["setup"].get("proactivity"), flush=True)
                 await socket.send(json.dumps({"setupComplete": {}}))
             media = data.get("realtimeInput", {})
             audio += "audio" in media
