@@ -1239,6 +1239,11 @@ object Engine {
     val listening = MediaWatch.listenForNext(app)
     if (listening && !_state.value.compatibility) MediaWatch.claimKeys(app)
     refreshMedia(listening)
+    // After a conversation, Bluetooth music audio can take a few seconds to come back.
+    scope.launch {
+      delay(4_000)
+      if (MediaWatch.keysOpen && machine.talk == Talk.NONE) refreshMedia()
+    }
   }
 
   private fun refreshMedia(listening: Boolean = MediaWatch.keysOpen) {

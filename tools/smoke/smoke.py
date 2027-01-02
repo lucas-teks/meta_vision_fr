@@ -191,8 +191,13 @@ def run():
         if shell("getprop sys.boot_completed", check=False).strip() == "1":
             break
         time.sleep(2)
-    time.sleep(25)
-    confirm("a restarted phone offers to switch on", "Votre téléphone a redémarré" in notification())
+    # Android tells apps about the restart one after the other, sometimes half a minute late.
+    offer = "Votre téléphone a redémarré"
+    for _ in range(30):
+        if offer in notification():
+            break
+        time.sleep(3)
+    confirm("a restarted phone offers to switch on", offer in notification())
     confirm("nothing runs before a tap", not service())
     shell("wm dismiss-keyguard", check=False)
     shell("cmd statusbar expand-notifications")
