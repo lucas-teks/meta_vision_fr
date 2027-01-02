@@ -19,21 +19,21 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 
 | Fonction | Implémenté | Compilé | Tests auto | Émulateur | Validé matériel |
 |---|---|---|---|---|---|
-| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | non |
-| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | non |
+| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | POCO, simulation |
+| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | POCO, simulation |
 | Double-tap Meta Inputs | oui | oui | non | oui | non |
 | Touche média « Suivant » | oui | oui | partiel | non | non |
 | Raccourci Spotify | oui | oui | partiel, détection de lecture | non | non |
 | Bouton de capture | oui | oui | non | non | non |
-| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | non |
-| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | non |
+| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | POCO, reconnaissance seule |
+| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | POCO, simulation |
 | Repli de modèle, quota, clé, réseau | oui | oui | oui, `GeminiLiveTest` | non | non |
 | Gemini standard, erreurs et reprises | oui | oui | oui, HTTP simulé | non | non |
 | Photo autonome, courte vidéo | oui | oui | partiel | non | non |
-| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | non |
-| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | non |
-| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | non |
-| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | non |
+| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | POCO, simulation, moins d'une minute |
+| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | POCO, simulation |
+| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | POCO, redémarrage seulement |
+| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | POCO, simulation |
 | Appel entrant, perte du son | oui | oui | non | non | non |
 | Écran quotidien, réglages, diagnostic | oui | oui | non | oui, captures relues | non |
 | Journal sans secret | oui | oui | oui | oui | non |
@@ -41,7 +41,14 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Signature permanente | oui, secrets absents | clé jetable | — | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
-**Premier essai sur le POCO, le 2 janvier 2027**, en Wi-Fi 6, sans carte SIM : avec l'APK 0140, la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Avec l'APK 0170, qui essaie toutes les adresses de Google en commençant par IPv4, la connexion se fait (rapporté par le mainteneur). L'IPv6 du Wi-Fi est donc la cause probable, sans preuve directe. Aucune conversation n'a encore été rapportée.
+**Premier essai sur le POCO, le 2 janvier 2027**, en Wi-Fi 6, sans carte SIM : avec l'APK 0140, la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Avec l'APK 0170, qui essaie toutes les adresses de Google en commençant par IPv4, la connexion se fait (rapporté par le mainteneur). L'IPv6 du Wi-Fi est donc la cause probable, sans preuve directe. 
+
+**Séance guidée sur le POCO, le 2 janvier 2027** (`versionCode` 170, Android 15, Meta AI 304.1.0.26.160, lunettes simulées, casque Sony WH-1000XM5), d'après le journal et le mainteneur :
+- 10 conversations avec le vrai Gemini Live, de 1 à 267 secondes, son et micro par le casque. Départs par bouton, notification et double-tap simulé.
+- Départ depuis la notification après 20 minutes de veille : réussi. Le casque s'était éteint entre-temps, l'application est passée au micro du téléphone.
+- Étui simulé et redémarrage : réussis.
+- **Échec : la touche « Suivant » du casque n'était jamais reçue.** Android transmet les touches Bluetooth sans heure et notre filtre les rejetait. Corrigé, à revérifier (P4).
+- Photo simulée : `CAPTURE_FAILURE`, cause non vérifiée, sans effet sur les conversations.
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
@@ -83,6 +90,7 @@ Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetoot
 | E5 | Processus tué | Invitation à réactiver ; rouvrir l'application suffit |
 | E6 | Redémarrage | Invitation, rien ne tourne, un appui sur la notification rétablit tout |
 | E7 | Les quatre APK installés l'un sur l'autre ([updates.py](tools/smoke/updates.py)) | Clé, réglages et veille voulue conservés ; numéro inférieur refusé |
+| E9 | Touche « Suivant » | Reçue par l'application, refusée faute de son Bluetooth |
 | E8 | Clé fausse, puis mode avion | Google répond et refuse la clé ; sans réseau, la cause est affichée et notée au journal |
 
 ---

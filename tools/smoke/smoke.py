@@ -88,6 +88,13 @@ def run():
     expect("double-tap stops it", "Conversation terminée", at)
     expect("standby returns", "TAP OPERATIONAL", at)
 
+    # The emulator has no Bluetooth sound, so the key must arrive and then be refused.
+    time.sleep(2)
+    at = mark()
+    shell("cmd media_session dispatch next")
+    expect("a headset key reaches the app", "Touche reçue · MEDIA_NEXT", at)
+    expect("it is refused without glasses sound", "Geste ignoré · MEDIA son hors des lunettes", at)
+
     time.sleep(2)  # A gesture right after a stop counts as its echo.
     at = mark()
     act("TAP")
