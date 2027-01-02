@@ -38,7 +38,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Écran quotidien, réglages, diagnostic | oui | oui | non | oui, captures relues | non |
 | Journal sans secret | oui | oui | oui | oui | non |
 | Mises à jour entre les quatre APK | oui | oui | — | oui, signées avec une clé de test commune | non |
-| Signature permanente | oui, secrets absents | clé jetable | — | — | non |
+| Signature permanente | oui | oui, `v1.0.19` | contrôle de l'empreinte en CI | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
 **Premier essai sur le POCO, le 2 janvier 2027**, en Wi-Fi 6, sans carte SIM : avec l'APK 0140, la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Avec l'APK 0170, qui essaie toutes les adresses de Google en commençant par IPv4, la connexion se fait (rapporté par le mainteneur). L'IPv6 du Wi-Fi est donc la cause probable, sans preuve directe. 

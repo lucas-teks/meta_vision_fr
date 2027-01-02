@@ -213,7 +213,7 @@ Seul le modèle Vosk français est embarqué : deux modèles alourdiraient l'APK
 - Rien n'a encore tourné sur le POCO ni avec les lunettes : voir [TESTING.md](TESTING.md).
 - Lunettes éteintes ou pliées : aucune annonce « déconnectées », car elles ne peuvent plus parler. L'écran et la notification l'indiquent.
 - Une conversation par WhatsApp n'est pas un appel téléphonique pour Android. Elle est détectée par la perte du son, moins sûrement.
-- Une exécution de la CI sans certificat signe chaque APK avec une clé jetable différente : il faut désinstaller pour passer de l'un à l'autre.
+- Le certificat permanent est en place depuis `v1.0.19`. Une exécution de la CI sans certificat signe chaque APK avec une clé jetable différente : il faut désinstaller pour passer de l'un à l'autre.
 - `Engine.kt` reste long. N'en extraire que ce qui doit être testé.
 
 ## Conventions
