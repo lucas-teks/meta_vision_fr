@@ -89,14 +89,36 @@ Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetoot
 
 ## P — POCO sans lunettes
 
-**Préparation**
-1. Sur le POCO, ouvrir la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et installer `MVFR-SIMULATION-….apk`. Android demande d'autoriser l'installation depuis le navigateur.
-2. Ouvrir **Assistant SIMULATION**, toucher **Autoriser**, saisir la clé Gemini. Meta AI et les lunettes ne sont pas nécessaires.
-3. Installer la voix française de synthèse, associer un casque Bluetooth.
-4. Les gestes simulés sont en bas des **Réglages avancés** (appui maintenu depuis l'écran quotidien), avec un délai de 10 s pour verrouiller l'écran.
-5. À la fin, **Diagnostic > Partager le journal** et joindre le fichier au compte rendu.
+Le **casque Bluetooth** joue le micro et les haut-parleurs des lunettes. L'**appareil photo arrière** du POCO joue leur caméra. Le panneau **Simulation** joue les gestes et l'étui. Meta AI et les lunettes ne sont pas nécessaires.
 
-Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie coupure Bluetooth. Ce que la simulation remplace : caméra (celle du téléphone), port, pliage, double-tap, bouton de capture. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
+### Préparation, une seule fois
+
+1. **Application** : installer `MVFR-SIMULATION-….apk` depuis la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et ouvrir **Assistant SIMULATION**.
+2. **Autorisations** : toucher **Autoriser** et tout accepter : appareil photo et micro (« Lorsque vous utilisez l'application »), appareils à proximité, notifications. Saisir la clé Gemini. L'écran noir à gros bouton apparaît quand toutes les lignes sont cochées.
+3. **Casque** : allumé, sur la tête, connecté au POCO **et à lui seul** (le déconnecter de l'ordinateur et des autres téléphones). Dans sa fiche Bluetooth Android, « Appels » et « Audio multimédia » sont activés. Sur un casque Sony, couper « Speak-to-Chat » : cette fonction interrompt le son dès que l'on parle.
+4. **POCO** : maintenir le doigt sur **Réglages avancés**, en bas de l'écran noir. Dans **Fiabilité**, ouvrir **Démarrage automatique** et autoriser l'application, puis **Batterie et autorisations** et choisir « Aucune restriction ».
+
+### Séance guidée, 35 minutes
+
+Le casque reste allumé et porté du début à la fin. Compter 7 conversations : le palier gratuit relevé en autorise 20 par jour. Pour chaque étape, noter « oui », « non » ou ce qui surprend.
+
+| Étape | Faire | Doit se produire | N° |
+|---|---|---|---|
+| 1. Son et micro | **Réglages avancés > Diagnostic**. Toucher **Signaux sonores**, puis **Voix française**, puis **Micro** et parler 4 secondes | Notes et phrase dans le casque. Sous **Micro** : « Bluetooth, niveau … » | — |
+| 2. Première conversation | Revenir à l'écran noir. **Activer**, puis **Parler**. Attendre les **deux notes montantes**, viser un objet avec le dos du téléphone, demander « Qu'est-ce que tu vois ? ». Finir avec **Arrêter** | « Lunettes prêtes », réponse juste en français dans le casque, puis deux notes descendantes | P1, P3 |
+| 3. Double-tap simulé | **Réglages avancés**, tout en bas, panneau **Simulation** : **Double-tap**, parler, encore **Double-tap** | Départ, puis arrêt | P4 |
+| 4. Geste du casque | Commande « piste suivante » du casque (Sony WH-1000XM5 : glisser un doigt vers l'avant sur l'oreillette droite), parler, recommencer | Départ, puis arrêt. Un échec ici n'est pas bloquant : le noter | P4 |
+| 5. Notification | Revenir à l'accueil du téléphone, abaisser le volet, toucher **Parler**, puis **Arrêter** | Même résultat que l'étape 2 | P7 |
+| 6. Écran verrouillé | Panneau **Simulation** : toucher **Délai : aucun**, qui devient **Délai : 10 secondes**. Toucher **Double-tap** et verrouiller aussitôt. Parler après les notes. Arrêter depuis la notification de l'écran verrouillé. Laisser verrouillé 10 minutes, puis refaire une conversation depuis cette notification | Les deux conversations fonctionnent, écran verrouillé | P8 |
+| 7. Étui | Remettre **Délai : aucun**. Lancer une conversation, puis **Plier (étui)** et **Éteindre**. Attendre 30 secondes. **Allumer**, **Déplier**, **Mettre** | La conversation s'arrête, « En attente des lunettes », puis « Lunettes prêtes ». Aucune conversation ne repart seule | P9, P12 |
+| 8. Redémarrage | Redémarrer le POCO, le déverrouiller, toucher **Activer** dans la notification | L'assistant redevient prêt | P14 |
+| 9. Journal | **Réglages avancés > Diagnostic > Partager le journal**, et s'envoyer le fichier | Fichier `journal-assistant-….txt` | P21 |
+
+**À faire plus tard** : P11 et P22 la nuit, P23 sur un partage de connexion, les autres si le temps le permet. P17 exige une carte SIM : il se fait pendant la visite (L17).
+
+### Liste complète
+
+Dans ce tableau, « plier » veut dire **Plier (étui)** puis **Éteindre**, et « déplier » veut dire **Allumer**, **Déplier**, puis **Mettre**. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
 
 | N° | Scénario | Étapes | Attendu | Signal attendu | Résultat |
 |---|---|---|---|---|---|
@@ -125,8 +147,6 @@ Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie 
 | P23 | Réseau mobile, sans carte SIM | POCO sur le partage de connexion d'un autre téléphone en 4G ou 5G, 3 conversations, dont une en marchant | Réponses sans coupure ; relever la consommation de l'application dans les réglages Android | Départ, arrêt | |
 
 Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
-
-**Ordre conseillé, 45 min** : P1, P3, P4, P7, P8, P9, P12, P14, P17, P18, puis laisser P11 et P22 tourner la nuit.
 
 ---
 
