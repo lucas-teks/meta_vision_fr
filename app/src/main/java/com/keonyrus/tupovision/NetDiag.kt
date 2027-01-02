@@ -4,9 +4,29 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import java.io.InterruptedIOException
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** Why a request did not get an answer. [OTHER] is not about the network at all. */
+enum class NetFault { NAME, SECURITY, SILENCE, OTHER }
+
+fun netFault(error: Throwable): NetFault {
+  val chain = generateSequence(error) { it.cause }.take(6).toList()
+  return when {
+    chain.any { it is UnknownHostException } -> NetFault.NAME
+    chain.any { it is SSLException } -> NetFault.SECURITY
+    chain.any { it is SocketException || it is InterruptedIOException } -> NetFault.SILENCE
+    else -> NetFault.OTHER
+  }
+}
 
 /**
  * A one-line picture of the network as this app sees it, written to the log when a request cannot
@@ -52,4 +72,46 @@ object NetDiag {
         }
         parts.joinToString("; ")
       }
+
+  /**
+   * What stands between this phone and Google, for the installer and the journal: short, and without
+   * any network name or address. Opens a connection to Google and sends nothing through it.
+   */
+  suspend fun google(context: Context): String =
+      withContext(Dispatchers.IO) {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.activeNetwork
+        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+        val kind =
+            when {
+              capabilities == null -> "aucun réseau pour cette application"
+              capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+              capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+              capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "données mobiles"
+              else -> "autre réseau"
+            }
+        val checked = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val link = network?.let { connectivity.getLinkProperties(it) }
+        val resolver =
+            when {
+              link?.isPrivateDnsActive != true -> "non"
+              link.privateDnsServerName == null -> "automatique"
+              else -> "personnalisé"
+            }
+        val found = runCatching { InetAddress.getAllByName(GEMINI_HOST).toList() }.getOrDefault(emptyList())
+        listOf(
+            kind,
+            "Internet " + if (checked) "oui" else "non",
+            "DNS privé $resolver",
+            "Google trouvé " + if (found.isEmpty()) "non" else "oui",
+            "IPv4 " + reach(found.firstOrNull { it is Inet4Address }),
+            "IPv6 " + reach(found.firstOrNull { it !is Inet4Address }),
+        ).joinToString(" · ")
+      }
+
+  private fun reach(address: InetAddress?): String {
+    if (address == null) return "absent"
+    return runCatching { Socket().use { it.connect(InetSocketAddress(address, 443), 3000) } }
+        .fold({ "oui" }, { "non" })
+  }
 }

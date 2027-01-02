@@ -24,6 +24,7 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 
+const val GEMINI_HOST = "generativelanguage.googleapis.com"
 const val GEMINI_DNS_HELP = "Cannot reach Google’s Gemini server (DNS). Switch Wi-Fi or mobile data, check Private DNS or VPN settings, then refresh models."
 
 data class GeminiModel(val id: String, val title: String, val standard: Boolean, val live: Boolean) {
@@ -54,7 +55,13 @@ class GeminiClient(
   private val wait: suspend (Long) -> Unit = { delay(it) },
   private val route: (OkHttpClient) -> OkHttpClient = { it },
 ) {
-  private val endpoint = "https://generativelanguage.googleapis.com/v1beta/models".toHttpUrl()
+  private val endpoint = "https://$GEMINI_HOST/v1beta/models".toHttpUrl()
+
+  // Reading a list twice is harmless, so an address that does not answer gives way to the next one.
+  private val reader = client.newBuilder()
+      .connectTimeout(6, TimeUnit.SECONDS)
+      .retryOnConnectionFailure(true)
+      .build()
 
   suspend fun listModels(apiKey: String, status: (String) -> Unit = {}): List<GeminiModel> {
     require(apiKey.isNotBlank()) { "Save a Gemini API key first." }
@@ -163,8 +170,9 @@ class GeminiClient(
 
   private suspend fun send(request: Request): JSONObject =
       suspendCancellableCoroutine { cont ->
-      val call = route(client).newCall(request)
-      if (request.method == "GET") call.timeout().timeout(15, TimeUnit.SECONDS)
+      val reading = request.method == "GET"
+      val call = route(if (reading) reader else client).newCall(request)
+      if (reading) call.timeout().timeout(25, TimeUnit.SECONDS)
       cont.invokeOnCancellation { call.cancel() }
       call.enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {

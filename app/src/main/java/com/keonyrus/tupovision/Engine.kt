@@ -734,18 +734,30 @@ object Engine {
           adjusted -> app.getString(R.string.models_adjusted)
           else -> app.getString(R.string.models_found, choices.size)
         }
+        Journal.add(Ev.GEMINI, "liste lue, ${choices.size} modèles")
         update { it.copy(geminiModels = choices, geminiModel = normal, geminiLiveModel = liveId,
             modelNotice = message) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        val message = when (e) {
-          is ApiException -> app.getString(when (e.status) {
+        val message = if (e is ApiException) {
+          Journal.add(Ev.GEMINI, "liste refusée, HTTP ${e.status}")
+          app.getString(when (e.status) {
             401, 403, 400 -> R.string.problem_key
             429 -> R.string.problem_quota
             else -> R.string.problem_service
           })
-          else -> app.getString(R.string.problem_network)
+        } else {
+          val cause = e.javaClass.simpleName
+          val seen = NetDiag.google(app)
+          Journal.add(Ev.NETWORK, "liste non lue, $cause")
+          Journal.add(Ev.NETWORK, seen)
+          app.getString(when (netFault(e)) {
+            NetFault.NAME -> R.string.fault_name
+            NetFault.SECURITY -> R.string.fault_security
+            NetFault.SILENCE -> R.string.fault_silence
+            NetFault.OTHER -> R.string.problem_other
+          }) + "\n" + app.getString(R.string.fault_detail, "$cause · $seen")
         }
         update { it.copy(modelNotice = message) }
       } finally {
@@ -980,6 +992,7 @@ object Engine {
   private fun fail(problem: Problem, detail: String = "") {
     log("$problem · $detail")
     Journal.add(Ev.PROBLEM, "$problem $detail")
+    if (problem == Problem.NETWORK) scope.launch { Journal.add(Ev.NETWORK, NetDiag.google(app)) }
     update { it.copy(problemDetail = detail) }
     send(StandbyEvent.Failed(problem))
   }
