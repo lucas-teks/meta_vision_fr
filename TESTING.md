@@ -41,7 +41,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Signature permanente | oui, secrets absents | clé jetable | — | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
-**Premier essai sur le POCO, le 2 janvier 2027** (APK 0140, Wi-Fi 6, sans carte SIM) : la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Cause non établie. La correction essaie toutes les adresses de Google, IPv4 d'abord, et affiche la cause précise. À revérifier sur le POCO.
+**Premier essai sur le POCO, le 2 janvier 2027**, en Wi-Fi 6, sans carte SIM : avec l'APK 0140, la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Avec l'APK 0170, qui essaie toutes les adresses de Google en commençant par IPv4, la connexion se fait (rapporté par le mainteneur). L'IPv6 du Wi-Fi est donc la cause probable, sans preuve directe. Aucune conversation n'a encore été rapportée.
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
@@ -122,6 +122,7 @@ Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie 
 | P20 | Accessibilité | Grande police, TalkBack | Tout est lisible et utilisable | — | |
 | P21 | Journal | Partager après P1 à P18, relire | Utile, sans clé, phrase prononcée ni image | — | |
 | P22 | Batterie | Veille 8 h, lunettes simulées absentes | Consommation notée | — | |
+| P23 | Réseau mobile, sans carte SIM | POCO sur le partage de connexion d'un autre téléphone en 4G ou 5G, 3 conversations, dont une en marchant | Réponses sans coupure ; relever la consommation de l'application dans les réglages Android | Départ, arrêt | |
 
 Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
 
@@ -175,6 +176,7 @@ L'ordre est celui de [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md) : d'abord ce
 | L18 | Redémarrage du téléphone | Notification, un appui, geste fonctionnel | Ouvrir l'application | |
 | L19 | Étui plusieurs heures | À contrôler à distance avec l'utilisatrice | Notification | |
 | L20 | Retour à Tupo Vision, puis à notre application | Une nouvelle liaison suffit dans les deux sens ; durée notée | Garder l'application qui fonctionne | |
+| L21 | **Données mobiles, Wi-Fi coupé**, téléphone verrouillé en poche, dehors | Conversation complète ; départ et réponses dans des délais acceptables | Données autorisées pour l'application, économiseur de données coupé, autre lieu | |
 
 L16 est le seul test dont l'échec interdit de laisser l'application en service.
 

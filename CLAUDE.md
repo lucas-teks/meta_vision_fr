@@ -12,6 +12,7 @@ Fork Android (Kotlin, Jetpack Compose) de Meta Vision, transformé en assistant 
 L'utilisatrice est une personne âgée francophone, malvoyante (DMLA). Elle ne lit pas un écran de téléphone confortablement et ne doit jamais avoir à comprendre un message technique.
 
 - Téléphone : POCO F5, HyperOS 3, le plus souvent verrouillé dans une poche. Tupo Vision, lui, tourne sur un Samsung A12 : les lunettes passeront de l'un à l'autre.
+- Réseau : **données mobiles** au quotidien, rarement le Wi-Fi. La carte SIM sera posée pendant la visite. Penser à la couverture faible et au forfait.
 - Lunettes : **Ray-Ban Meta Gen 2**. Ne jamais supposer qu'un comportement observé sur Gen 1, Oakley ou Display vaut pour la Gen 2.
 - Le mainteneur développe sur macOS (fish, VS Code), vient du frontend et connaît peu Android natif. Expliquer les décisions structurantes dans ces termes.
 
