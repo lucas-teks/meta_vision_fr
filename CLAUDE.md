@@ -80,7 +80,7 @@ Tout est dans [app/src/main/java/com/keonyrus/tupovision/](app/src/main/java/com
 | `OfflineCommands.kt` | Vosk, grammaire française |
 | `VideoFeed.kt`, `StillCapture.kt`, `Snapshot.kt`, `Frames.kt` | Caméra : flux, photo autonome, instantané, conversion JPEG |
 | `GeminiLive.kt`, `LiveEnd.kt`, `Prompts.kt` | WebSocket Gemini Live ; que faire à la fermeture ; consignes données au modèle |
-| `GeminiClient.kt`, `GeminiNetwork.kt`, `NetDiag.kt` | Gemini standard, liste des modèles, réseau |
+| `GeminiClient.kt`, `GeminiNetwork.kt`, `NetDiag.kt` | Gemini standard, liste des modèles ; choix des adresses (IPv4 d'abord) ; cause d'un échec réseau |
 | `Voice.kt` | Reconnaissance Android, synthèse vocale, routage Bluetooth (`AudioRouter`) |
 | `SecureStore.kt` | Stockage chiffré |
 | `ChatGptAuth.kt`, `Responses.kt` | Fournisseur ChatGPT, conservé |

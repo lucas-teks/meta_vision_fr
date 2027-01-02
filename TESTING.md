@@ -41,6 +41,8 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Signature permanente | oui, secrets absents | clé jetable | — | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
+**Premier essai sur le POCO, le 2 janvier 2027** (APK 0140, Wi-Fi 6, sans carte SIM) : la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Cause non établie. La correction essaie toutes les adresses de Google, IPv4 d'abord, et affiche la cause précise. À revérifier sur le POCO.
+
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
 ## Trois niveaux de test
@@ -64,6 +66,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | A7 | Fin d'une connexion Live : quota, clé, modèle retiré, `1008`, réseau | `GeminiLiveTest` |
 | A8 | Gemini standard : 400, 401, 403, 429, 503, réponse illisible | `ConversationTest` |
 | A9 | APK : identifiant, schéma de retour, `versionCode`, empreinte, absence de MockDeviceKit | étape « Verify » de la CI |
+| A10 | Ordre des adresses de Google, cause d'un échec réseau | `NetworkTest` |
 
 **Non couvert** : l'enchaînement réel des coroutines de `Engine.kt`. La série E l'exerce, sans en prouver toutes les combinaisons.
 
@@ -80,6 +83,7 @@ Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetoot
 | E5 | Processus tué | Invitation à réactiver ; rouvrir l'application suffit |
 | E6 | Redémarrage | Invitation, rien ne tourne, un appui sur la notification rétablit tout |
 | E7 | Les quatre APK installés l'un sur l'autre ([updates.py](tools/smoke/updates.py)) | Clé, réglages et veille voulue conservés ; numéro inférieur refusé |
+| E8 | Clé fausse, puis mode avion | Google répond et refuse la clé ; sans réseau, la cause est affichée et notée au journal |
 
 ---
 

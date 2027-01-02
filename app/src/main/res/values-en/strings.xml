@@ -110,6 +110,10 @@
     <string name="models_loading">Reading the list from Google…</string>
     <string name="models_none">Google offers no model for this key.</string>
     <string name="models_adjusted">The chosen model is gone. Another was selected.</string>
+    <string name="fault_name">The phone cannot find Google’s server. Check Private DNS, the VPN or the ad blocker, or try another network.</string>
+    <string name="fault_security">The secure connection to Google is refused. Check the date of the phone, or try another network.</string>
+    <string name="fault_silence">Google does not answer on this network. Try another Wi-Fi or the hotspot of another phone.</string>
+    <string name="fault_detail">Detail: %1$s</string>
     <string name="models_found">%1$d models offered by Google.</string>
 
     <!-- Réglages -->

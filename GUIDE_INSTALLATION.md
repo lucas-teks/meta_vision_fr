@@ -83,7 +83,7 @@ Sur l'écran quotidien, **maintenir** « Réglages avancés », puis toucher **D
 | Vidéo des lunettes (L2) | Images reçues et aperçu affiché, LED allumée puis éteinte | APK **2-ALTERNATIVE-SDK** |
 | Photo (L3) | Texte lisible | Réglage **Photo par courte vidéo** |
 | Micro (L4) | « Bluetooth » et un niveau au-dessus de 0 | Couper le réglage **Micro des lunettes** : le téléphone écoute, la voix reste dans les lunettes |
-| Clé et modèle Gemini | « Clé acceptée, modèle disponible » | Réseau ; clé ; autre modèle |
+| Clé et modèle Gemini | « Clé acceptée, modèle disponible » | Réglages avancés > **Actualiser la liste** : la ligne « Détail » dit ce qui bloque. Essayer un autre Wi-Fi ou un partage de connexion, couper DNS privé et VPN ; puis clé ; puis autre modèle |
 
 ### 4.2 Une conversation (L5)
 
