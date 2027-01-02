@@ -1454,8 +1454,10 @@ object Engine {
     var connected = false
     ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
-        connected = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothHeadset.STATE_AUDIO_CONNECTED
-        if (connected || !machine.talking || !AudioRouter.onGlasses || _state.value.compatibility) return
+        val link = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+        connected = link == BluetoothHeadset.STATE_AUDIO_CONNECTED
+        if (link != BluetoothHeadset.STATE_AUDIO_DISCONNECTED || !machine.talking || !AudioRouter.onGlasses ||
+            _state.value.compatibility) return
         scope.launch {
           // A weak link may come back by itself, and glasses put away are reported by Meta instead.
           delay(700)
