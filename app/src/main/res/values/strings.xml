@@ -110,9 +110,9 @@
     <string name="models_loading">Lecture de la liste chez Google…</string>
     <string name="models_none">Google ne propose aucun modèle pour cette clé.</string>
     <string name="models_adjusted">Le modèle choisi n’existe plus. Un autre a été sélectionné.</string>
-    <string name="fault_name">Le téléphone ne trouve pas le serveur de Google. Vérifiez le DNS privé, le VPN ou le bloqueur de publicité, ou essayez les données mobiles.</string>
-    <string name="fault_security">La connexion sécurisée à Google est refusée. Vérifiez la date du téléphone, ou essayez les données mobiles.</string>
-    <string name="fault_silence">Google ne répond pas sur ce réseau. Essayez les données mobiles ou un autre Wi-Fi.</string>
+    <string name="fault_name">Le téléphone ne trouve pas le serveur de Google. Vérifiez le DNS privé, le VPN ou le bloqueur de publicité, ou essayez un autre réseau.</string>
+    <string name="fault_security">La connexion sécurisée à Google est refusée. Vérifiez la date du téléphone, ou essayez un autre réseau.</string>
+    <string name="fault_silence">Google ne répond pas sur ce réseau. Essayez un autre Wi-Fi ou le partage de connexion d’un autre téléphone.</string>
     <string name="fault_detail">Détail : %1$s</string>
     <string name="models_found">%1$d modèles proposés par Google.</string>
 

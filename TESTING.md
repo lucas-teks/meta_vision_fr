@@ -41,7 +41,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Signature permanente | oui, secrets absents | clé jetable | — | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
-**Premier essai sur le POCO, le 2 janvier 2027** (APK 0140, Wi-Fi) : la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Cause non établie. La correction essaie toutes les adresses de Google, IPv4 d'abord, et affiche la cause précise. À revérifier sur le POCO.
+**Premier essai sur le POCO, le 2 janvier 2027** (APK 0140, Wi-Fi 6, sans carte SIM) : la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Cause non établie. La correction essaie toutes les adresses de Google, IPv4 d'abord, et affiche la cause précise. À revérifier sur le POCO.
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
