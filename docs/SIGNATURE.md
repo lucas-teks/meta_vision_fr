@@ -4,7 +4,7 @@
 
 Android n'installe une mise à jour que si elle est signée par la **même clé** que la version en place. Sans clé configurée, la CI en crée une nouvelle à chaque compilation : il faudrait désinstaller, donc perdre les réglages, la clé Gemini et l'enregistrement auprès de Meta.
 
-> **Étape facultative pour tester.** Sans certificat, tout fonctionne, mais chaque nouvel APK impose de désinstaller le précédent et de tout ressaisir. Il devient utile avant la visite.
+> **Étape faite pour ce dépôt.** Pour un autre fork, elle est facultative : sans certificat, tout fonctionne, mais chaque nouvel APK impose de désinstaller le précédent et de tout ressaisir.
 >
 > L'ancienne release `v1.0.1` porte le même identifiant que Tupo Vision avec une autre clé : Android la refuse là où Tupo Vision est installé. Ne pas désinstaller Tupo Vision pour l'essayer.
 
@@ -76,7 +76,7 @@ Le dossier `~/Signature-MVFR` peut être supprimé une fois les deux sauvegardes
 
 ### Ce qui a été vérifié
 
-Les étapes 1 à 4 et 7 ont été exécutées le 1er janvier 2027 sur ce Mac (OpenSSL 4.1.0, fish 4.9.3) avec une clé jetable, détruite ensuite : alias, correspondance entre clé et certificat, refus d'un mauvais mot de passe, encodage Base64 aller-retour. **Non vérifié** : l'envoi à GitHub et la signature réelle d'un APK avec cette clé. La première compilation suivante le dira : le nom du fichier ne doit plus porter `CLE-JETABLE`.
+Les étapes 1 à 4 et 7 ont été exécutées le 1er janvier 2027 sur ce Mac (OpenSSL 4.1.0, fish 4.9.3) avec une clé jetable, détruite ensuite : alias, correspondance entre clé et certificat, refus d'un mauvais mot de passe, encodage Base64 aller-retour. La clé définitive a été créée le 2 janvier 2027. La release `v1.0.19` est la première signée avec elle : la CI a retrouvé son empreinte sur les cinq APK. **Non vérifié** : une mise à jour par-dessus sur un vrai téléphone.
 
 ### Protection des secrets en CI
 

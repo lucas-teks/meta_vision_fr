@@ -207,6 +207,15 @@ class ConversationTest {
     assertEquals("saved", GeminiModel.preferred(emptyList(), "saved", false))
   }
 
+  @Test fun provenLiveModelsComeFirstButAChoiceIsKept() {
+    val ids = listOf("gemini-3.8-live", "gemini-4-live", "gemini-live-1", "gemini-other-live")
+    val rows = ids.map { GeminiModel(it, it, false, true) }
+    assertEquals("gemini-4-live", GeminiModel.preferred(rows, "retired", true))
+    assertEquals("gemini-3.8-live", GeminiModel.preferred(rows, "gemini-3.8-live", true))
+    assertEquals(listOf("gemini-4-live", "gemini-3.8-live", "gemini-live-1", "gemini-other-live"),
+        GeminiModel.liveOrder(ids))
+  }
+
   @Test fun repeatedPageTokenDoesNotLoop() = runBlocking {
     var count = 0
     val http = OkHttpClient.Builder().addInterceptor {
