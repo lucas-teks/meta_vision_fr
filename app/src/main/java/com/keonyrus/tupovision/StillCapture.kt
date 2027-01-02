@@ -87,10 +87,10 @@ object StillCapture {
                   status("Waiting for still photo")
                   select<ByteArray> {
                     image.onAwait { it.imageData }
-                    photoError.onAwait { error("Still photo failed ($it). Try Quick snapshot in Camera settings") }
+                    photoError.onAwait { error("Photo refusée par les lunettes ($it). Essayez le réglage « Photo par courte vidéo »") }
                     sessionError.onAwait { error("Camera connection: ${it.description}") }
                   }
-                } ?: error("No still image received. Try Quick snapshot in Camera settings")
+                } ?: error("Aucune photo reçue. Essayez le réglage « Photo par courte vidéo »")
               } finally {
                 ready.cancel()
                 image.cancel()

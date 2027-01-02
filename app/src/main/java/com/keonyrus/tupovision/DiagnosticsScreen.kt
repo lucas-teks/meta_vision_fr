@@ -60,7 +60,7 @@ private fun lines(context: Context, state: UiState): List<Line> {
     Line(label, it?.detail ?: text(R.string.never_tested), if (it == null) Proof.None else Proof.Seen(it.at, it.ok))
   }
   return listOf(
-      Line(R.string.diag_app, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.VARIANT} ${BuildConfig.COMMIT}", Proof.Phone),
+      Line(R.string.diag_app, "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) $VARIANT ${BuildConfig.COMMIT}", Proof.Phone),
       Line(R.string.diag_phone, "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", Proof.Phone),
       Line(R.string.diag_sdk, BuildConfig.MWDAT_VERSION, Proof.Phone),
       Line(R.string.diag_meta_ai, version(context, "com.facebook.stella") ?: text(R.string.absent), Proof.Phone),

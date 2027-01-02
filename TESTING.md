@@ -19,21 +19,21 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 
 | Fonction | Implémenté | Compilé | Tests auto | Émulateur | Validé matériel |
 |---|---|---|---|---|---|
-| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | non |
-| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | non |
+| Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | POCO, simulation |
+| Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | POCO, simulation |
 | Double-tap Meta Inputs | oui | oui | non | oui | non |
 | Touche média « Suivant » | oui | oui | partiel | non | non |
 | Raccourci Spotify | oui | oui | partiel, détection de lecture | non | non |
 | Bouton de capture | oui | oui | non | non | non |
-| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | non |
-| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | non |
+| Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | POCO, reconnaissance seule |
+| Gemini Live, audio et vidéo | oui | oui | partiel, message d'ouverture et fermetures | partiel, faux serveur sans réponse | POCO, simulation |
 | Repli de modèle, quota, clé, réseau | oui | oui | oui, `GeminiLiveTest` | non | non |
 | Gemini standard, erreurs et reprises | oui | oui | oui, HTTP simulé | non | non |
 | Photo autonome, courte vidéo | oui | oui | partiel | non | non |
-| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | non |
-| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | non |
-| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | non |
-| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | non |
+| Retour après l'étui | oui | oui | oui | oui, quelques secondes seulement | POCO, simulation, moins d'une minute |
+| Notification interactive | oui | oui | non | partiel, affichage et « Activer » | POCO, simulation |
+| Reprise après redémarrage ou arrêt forcé | oui | oui | non | oui | POCO, redémarrage seulement |
+| Signaux sonores et annonces | oui | oui | partiel | journal seulement, son non écouté | POCO, simulation |
 | Appel entrant, perte du son | oui | oui | non | non | non |
 | Écran quotidien, réglages, diagnostic | oui | oui | non | oui, captures relues | non |
 | Journal sans secret | oui | oui | oui | oui | non |
@@ -41,7 +41,14 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Signature permanente | oui, secrets absents | clé jetable | — | — | non |
 | Coexistence avec Tupo Vision | oui | oui, identifiant et schéma contrôlés | — | non | non |
 
-**Premier essai sur le POCO, le 2 janvier 2027** (APK 0140, Wi-Fi 6, sans carte SIM) : la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Cause non établie. La correction essaie toutes les adresses de Google, IPv4 d'abord, et affiche la cause précise. À revérifier sur le POCO.
+**Premier essai sur le POCO, le 2 janvier 2027**, en Wi-Fi 6, sans carte SIM : avec l'APK 0140, la liste des modèles Gemini n'a pas pu être lue, quelle que soit la clé. Avec l'APK 0170, qui essaie toutes les adresses de Google en commençant par IPv4, la connexion se fait (rapporté par le mainteneur). L'IPv6 du Wi-Fi est donc la cause probable, sans preuve directe. 
+
+**Séance guidée sur le POCO, le 2 janvier 2027** (`versionCode` 170, Android 15, Meta AI 304.1.0.26.160, lunettes simulées, casque Sony WH-1000XM5), d'après le journal et le mainteneur :
+- 10 conversations avec le vrai Gemini Live, de 1 à 267 secondes, son et micro par le casque. Départs par bouton, notification et double-tap simulé.
+- Départ depuis la notification après 20 minutes de veille : réussi. Le casque s'était éteint entre-temps, l'application est passée au micro du téléphone.
+- Étui simulé et redémarrage : réussis.
+- **Échec : la touche « Suivant » du casque n'était jamais reçue.** Android transmet les touches Bluetooth sans heure et notre filtre les rejetait. Corrigé, à revérifier (P4).
+- Photo simulée : `CAPTURE_FAILURE`, cause non vérifiée, sans effet sur les conversations.
 
 **Hors tableau** : Tupo Vision, l'application d'origine, a fonctionné sur les lunettes cibles (rapporté par le mainteneur, fonctions essayées non précisées). Cela valide l'environnement (compte, Developer Mode, firmware, SDK 1.0.1), **pas notre code**.
 
@@ -83,20 +90,43 @@ Script : [tools/smoke/smoke.py](tools/smoke/smoke.py). Android 14, sans Bluetoot
 | E5 | Processus tué | Invitation à réactiver ; rouvrir l'application suffit |
 | E6 | Redémarrage | Invitation, rien ne tourne, un appui sur la notification rétablit tout |
 | E7 | Les quatre APK installés l'un sur l'autre ([updates.py](tools/smoke/updates.py)) | Clé, réglages et veille voulue conservés ; numéro inférieur refusé |
+| E9 | Touche « Suivant » | Reçue par l'application, refusée faute de son Bluetooth |
 | E8 | Clé fausse, puis mode avion | Google répond et refuse la clé ; sans réseau, la cause est affichée et notée au journal |
 
 ---
 
 ## P — POCO sans lunettes
 
-**Préparation**
-1. Sur le POCO, ouvrir la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et installer `MVFR-SIMULATION-….apk`. Android demande d'autoriser l'installation depuis le navigateur.
-2. Ouvrir **Assistant SIMULATION**, toucher **Autoriser**, saisir la clé Gemini. Meta AI et les lunettes ne sont pas nécessaires.
-3. Installer la voix française de synthèse, associer un casque Bluetooth.
-4. Les gestes simulés sont en bas des **Réglages avancés** (appui maintenu depuis l'écran quotidien), avec un délai de 10 s pour verrouiller l'écran.
-5. À la fin, **Diagnostic > Partager le journal** et joindre le fichier au compte rendu.
+Le **casque Bluetooth** joue le micro et les haut-parleurs des lunettes. L'**appareil photo arrière** du POCO joue leur caméra. Le panneau **Simulation** joue les gestes et l'étui. Meta AI et les lunettes ne sont pas nécessaires.
 
-Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie coupure Bluetooth. Ce que la simulation remplace : caméra (celle du téléphone), port, pliage, double-tap, bouton de capture. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
+### Préparation, une seule fois
+
+1. **Application** : installer `MVFR-SIMULATION-….apk` depuis la [dernière release](https://github.com/lucas-teks/meta_vision_fr/releases/latest) et ouvrir **Assistant SIMULATION**.
+2. **Autorisations** : toucher **Autoriser** et tout accepter : appareil photo et micro (« Lorsque vous utilisez l'application »), appareils à proximité, notifications. Saisir la clé Gemini. L'écran noir à gros bouton apparaît quand toutes les lignes sont cochées.
+3. **Casque** : allumé, sur la tête, connecté au POCO **et à lui seul** (le déconnecter de l'ordinateur et des autres téléphones). Dans sa fiche Bluetooth Android, « Appels » et « Audio multimédia » sont activés. Sur un casque Sony, couper « Speak-to-Chat » : cette fonction interrompt le son dès que l'on parle.
+4. **POCO** : maintenir le doigt sur **Réglages avancés**, en bas de l'écran noir. Dans **Fiabilité**, ouvrir **Démarrage automatique** et autoriser l'application, puis **Batterie et autorisations** et choisir « Aucune restriction ».
+
+### Séance guidée, 35 minutes
+
+Le casque reste allumé et porté du début à la fin. Compter 7 conversations : le palier gratuit relevé en autorise 20 par jour. Pour chaque étape, noter « oui », « non » ou ce qui surprend.
+
+| Étape | Faire | Doit se produire | N° |
+|---|---|---|---|
+| 1. Son et micro | **Réglages avancés > Diagnostic**. Toucher **Signaux sonores**, puis **Voix française**, puis **Micro** et parler 4 secondes | Notes et phrase dans le casque. Sous **Micro** : « Bluetooth, niveau … » | — |
+| 2. Première conversation | Revenir à l'écran noir. **Activer**, puis **Parler**. Attendre les **deux notes montantes**, viser un objet avec le dos du téléphone, demander « Qu'est-ce que tu vois ? ». Finir avec **Arrêter** | « Lunettes prêtes », réponse juste en français dans le casque, puis deux notes descendantes | P1, P3 |
+| 3. Double-tap simulé | **Réglages avancés**, tout en bas, panneau **Simulation** : **Double-tap**, parler, encore **Double-tap** | Départ, puis arrêt | P4 |
+| 4. Geste du casque | Commande « piste suivante » du casque (Sony WH-1000XM5 : glisser un doigt vers l'avant sur l'oreillette droite), parler, recommencer | Départ, puis arrêt. Un échec ici n'est pas bloquant : le noter | P4 |
+| 5. Notification | Revenir à l'accueil du téléphone, abaisser le volet, toucher **Parler**, puis **Arrêter** | Même résultat que l'étape 2 | P7 |
+| 6. Écran verrouillé | Panneau **Simulation** : toucher **Délai : aucun**, qui devient **Délai : 10 secondes**. Toucher **Double-tap** et verrouiller aussitôt. Parler après les notes. Arrêter depuis la notification de l'écran verrouillé. Laisser verrouillé 10 minutes, puis refaire une conversation depuis cette notification | Les deux conversations fonctionnent, écran verrouillé | P8 |
+| 7. Étui | Remettre **Délai : aucun**. Lancer une conversation, puis **Plier (étui)** et **Éteindre**. Attendre 30 secondes. **Allumer**, **Déplier**, **Mettre** | La conversation s'arrête, « En attente des lunettes », puis « Lunettes prêtes ». Aucune conversation ne repart seule | P9, P12 |
+| 8. Redémarrage | Redémarrer le POCO, le déverrouiller, toucher **Activer** dans la notification | L'assistant redevient prêt | P14 |
+| 9. Journal | **Réglages avancés > Diagnostic > Partager le journal**, et s'envoyer le fichier | Fichier `journal-assistant-….txt` | P21 |
+
+**À faire plus tard** : P11 et P22 la nuit, P23 sur un partage de connexion, les autres si le temps le permet. P17 exige une carte SIM : il se fait pendant la visite (L17).
+
+### Liste complète
+
+Dans ce tableau, « plier » veut dire **Plier (étui)** puis **Éteindre**, et « déplier » veut dire **Allumer**, **Déplier**, puis **Mettre**. **Ce que rien ne remplace** : la réaction réelle des lunettes, leur firmware et la cohabitation vidéo plus micro sur une même liaison.
 
 | N° | Scénario | Étapes | Attendu | Signal attendu | Résultat |
 |---|---|---|---|---|---|
@@ -122,10 +152,9 @@ Ce que le casque remplace : micro et son Bluetooth, touche « Suivant », vraie 
 | P20 | Accessibilité | Grande police, TalkBack | Tout est lisible et utilisable | — | |
 | P21 | Journal | Partager après P1 à P18, relire | Utile, sans clé, phrase prononcée ni image | — | |
 | P22 | Batterie | Veille 8 h, lunettes simulées absentes | Consommation notée | — | |
+| P23 | Réseau mobile, sans carte SIM | POCO sur le partage de connexion d'un autre téléphone en 4G ou 5G, 3 conversations, dont une en marchant | Réponses sans coupure ; relever la consommation de l'application dans les réglages Android | Départ, arrêt | |
 
 Après un « Forcer l'arrêt » (P18), Android bloque l'application jusqu'à sa réouverture manuelle. C'est une règle du système, pas un défaut.
-
-**Ordre conseillé, 45 min** : P1, P3, P4, P7, P8, P9, P12, P14, P17, P18, puis laisser P11 et P22 tourner la nuit.
 
 ---
 
@@ -175,6 +204,7 @@ L'ordre est celui de [GUIDE_INSTALLATION.md](GUIDE_INSTALLATION.md) : d'abord ce
 | L18 | Redémarrage du téléphone | Notification, un appui, geste fonctionnel | Ouvrir l'application | |
 | L19 | Étui plusieurs heures | À contrôler à distance avec l'utilisatrice | Notification | |
 | L20 | Retour à Tupo Vision, puis à notre application | Une nouvelle liaison suffit dans les deux sens ; durée notée | Garder l'application qui fonctionne | |
+| L21 | **Données mobiles, Wi-Fi coupé**, téléphone verrouillé en poche, dehors | Conversation complète ; départ et réponses dans des délais acceptables | Données autorisées pour l'application, économiseur de données coupé, autre lieu | |
 
 L16 est le seul test dont l'échec interdit de laisser l'application en service.
 

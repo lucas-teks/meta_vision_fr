@@ -12,6 +12,7 @@ Fork Android (Kotlin, Jetpack Compose) de Meta Vision, transformé en assistant 
 L'utilisatrice est une personne âgée francophone, malvoyante (DMLA). Elle ne lit pas un écran de téléphone confortablement et ne doit jamais avoir à comprendre un message technique.
 
 - Téléphone : POCO F5, HyperOS 3, le plus souvent verrouillé dans une poche. Tupo Vision, lui, tourne sur un Samsung A12 : les lunettes passeront de l'un à l'autre.
+- Réseau : **données mobiles** au quotidien, rarement le Wi-Fi. La carte SIM sera posée pendant la visite. Penser à la couverture faible et au forfait.
 - Lunettes : **Ray-Ban Meta Gen 2**. Ne jamais supposer qu'un comportement observé sur Gen 1, Oakley ou Display vaut pour la Gen 2.
 - Le mainteneur développe sur macOS (fish, VS Code), vient du frontend et connaît peu Android natif. Expliquer les décisions structurantes dans ces termes.
 
@@ -75,7 +76,7 @@ Tout est dans [app/src/main/java/com/keonyrus/tupovision/](app/src/main/java/com
 | `KeepAliveService.kt` | Service de premier plan, notification et ses boutons, invitation à réactiver, `BootReceiver` |
 | `Awake.kt`, `Signals.kt` | Wake locks ; sons et annonces vocales |
 | `TouchInput.kt` | Double-tap et bouton de capture par l'API Meta Inputs, session sans caméra |
-| `MediaWatch.kt` | Raccourci Spotify et touche média « Suivant » |
+| `MediaWatch.kt` | Raccourci Spotify et touche média « Suivant ». Les touches Bluetooth arrivent avec une heure à zéro, et vont à la dernière application ayant émis un son |
 | `RemoteControl.kt`, `Commands.kt`, `SpeechTurn.kt` | Analyse des phrases françaises et anglaises, reconnaissance du nom des lunettes |
 | `OfflineCommands.kt` | Vosk, grammaire française |
 | `VideoFeed.kt`, `StillCapture.kt`, `Snapshot.kt`, `Frames.kt` | Caméra : flux, photo autonome, instantané, conversion JPEG |

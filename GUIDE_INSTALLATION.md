@@ -20,7 +20,8 @@ Procédure pour installer l'assistant sur le POCO F5 et le relier aux Ray-Ban Me
 - [ ] Facultatif, en assurance : vérification d'identité Meta ([procédure](https://wearables.developer.meta.com/docs/develop/verification/)), utile seulement si Developer Mode la demande sur le POCO.
 
 ### Sur le POCO, la semaine précédente
-- [ ] Android et HyperOS à jour ; carte SIM avec données mobiles active.
+- [ ] Android et HyperOS à jour. La carte SIM sera posée pendant la visite : d'ici là, essayer le réseau mobile par un partage de connexion (P23).
+- [ ] Forfait : prévoir 10 à 20 Mo par minute de conversation. C'est un calcul, à remplacer par la consommation relevée en P23.
 - [ ] Voix française de synthèse installée et écoutée.
 - [ ] Meta AI installé. Ne pas y connecter le compte de l'utilisatrice avant la visite.
 - [ ] Spotify installé et connecté, si ce secours est retenu.
@@ -39,7 +40,10 @@ POCO, A12 et leurs chargeurs, batterie externe, casque Bluetooth de test, un té
 ## 2. Arrivée : état des lieux
 
 - [ ] Mettre les lunettes dans l'étui, étui en charge. Mettre les deux téléphones en charge.
-- [ ] Vérifier le réseau sur place, Wi-Fi et données mobiles. Enregistrer le Wi-Fi sur le POCO.
+- [ ] Poser la carte SIM dans le POCO, code PIN connu. **Le réseau mobile est le réseau quotidien**, le Wi-Fi n'est qu'un appoint.
+- [ ] Données mobiles actives, économiseur de données coupé. Dans la fiche Android de l'application, données mobiles et données en arrière-plan autorisées.
+- [ ] Wi-Fi coupé : **Réglages avancés > Actualiser la liste** lit les modèles.
+- [ ] Enregistrer le Wi-Fi du domicile, seulement s'il est fiable.
 - [ ] **Vérifier que Tupo Vision fonctionne sur l'A12 (L0)**. C'est la référence de la journée.
 - [ ] Importer les photos des lunettes dans l'A12.
 - [ ] Noter modèle exact, firmware et version de Meta AI dans la fiche en bas de page.

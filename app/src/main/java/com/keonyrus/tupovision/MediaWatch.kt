@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.view.KeyEvent
 import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaRouter
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -26,6 +28,9 @@ import android.service.notification.NotificationListenerService
  * an app may see other apps' media sessions. It reads no notifications.
  */
 class MediaWatchService : NotificationListenerService()
+
+/** Android passes on Bluetooth keys without a time, which reads as zero. Only a dated key can be old. */
+internal fun freshKey(eventTime: Long, now: Long): Boolean = eventTime == 0L || now - eventTime in 0L..1800L
 
 /** Optional music shortcut. Android reports playback, not the identity of the person who asked. */
 object MediaWatch {
@@ -155,6 +160,40 @@ object MediaWatch {
     runCatching { session?.release() }
   }
 
+  /**
+   * Android hands media keys to the app that made a sound last, which may be a video player. An
+   * unheard moment of silence puts this app first. Music that is playing keeps its own keys.
+   */
+  fun claimKeys(app: Context) {
+    if (keys == null || app.getSystemService(AudioManager::class.java).isMusicActive) return
+    Thread {
+      runCatching {
+        val silence = ShortArray(16_000 * 3 / 10)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(16_000)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setBufferSizeInBytes(silence.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        try {
+          track.write(silence, 0, silence.size)
+          track.play()
+          Thread.sleep(500)
+        } finally {
+          track.release()
+        }
+      }.onFailure { Engine.log("Could not claim the media keys: ${it.javaClass.simpleName}") }
+    }.start()
+  }
+
+  private fun ignored(why: String): Boolean {
+    Journal.add(Ev.GESTURE_IGNORED, "MEDIA $why")
+    return false
+  }
+
   /** Only accept a physical Next key. Never treat phone transport UI, focus loss or pause as a tap. */
   @Suppress("DEPRECATION")
   fun listenForNext(app: Context): Boolean {
@@ -166,15 +205,17 @@ object MediaWatch {
         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
           if (keys !== remote || mediaButtonIntent.action != Intent.ACTION_MEDIA_BUTTON) return false
           val key = mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+          if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) {
+            Journal.add(Ev.KEY, KeyEvent.keyCodeToString(key.keyCode).removePrefix("KEYCODE_"))
+          }
           if (key.keyCode != KeyEvent.KEYCODE_MEDIA_NEXT) return false
           if (key.action != KeyEvent.ACTION_DOWN || key.repeatCount != 0) return true
           val state = Engine.state.value
-          if (!state.standby || !state.mediaControl || !state.hasActiveDevice ||
-              SystemClock.uptimeMillis() - key.eventTime !in 0L..1800L) return false
+          if (!state.standby || !state.mediaControl || !state.hasActiveDevice) return ignored("inactif")
+          if (!freshKey(key.eventTime, SystemClock.uptimeMillis())) return ignored("trop ancien")
           val call = callRoute(app)
           if (!glassesOutput(app) && (call == null || !RemoteControl.isGlasses(call))) {
-            Engine.log("Next key ignored · no glasses audio route")
-            return false
+            return ignored("son hors des lunettes")
           }
           return Engine.gesture(Trigger.MEDIA)
         }

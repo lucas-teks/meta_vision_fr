@@ -88,6 +88,7 @@ object Probes {
   /** Gestures are only shown while this runs. See Engine.gesture. */
   private suspend fun gestures() {
     val since = System.currentTimeMillis()
+    MediaWatch.claimKeys(Engine.context())
     delay(GESTURE_MS)
     val seen = Engine.state.value.triggers.filter { (it.value.lastEvent ?: 0L) >= since }.keys
     Engine.checked(Check.GESTURES, seen.isNotEmpty(),
