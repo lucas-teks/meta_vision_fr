@@ -22,7 +22,7 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 | Machine à états, intention persistée | oui | oui | oui, `StandbyTest` | oui | POCO, simulation |
 | Arbitre, disponibilité réelle | oui | oui | oui, `TriggersTest` | oui | POCO, simulation |
 | Double-tap Meta Inputs | oui | oui | non | oui | non |
-| Touche média « Suivant » | oui | oui | partiel | non | non |
+| Touche média « Suivant » | oui | oui | partiel | oui, sans son Bluetooth | POCO, casque Sony |
 | Raccourci Spotify | oui | oui | partiel, détection de lecture | non | non |
 | Bouton de capture | oui | oui | non | non | non |
 | Commandes vocales hors ligne en français | oui | oui | partiel, analyse du texte | non | POCO, reconnaissance seule |
@@ -50,6 +50,9 @@ Référence : exécution CI [53212476803](https://github.com/lucas-teks/meta_vis
 - **Échec : la touche « Suivant » du casque n'était jamais reçue.** Android transmet les touches Bluetooth sans heure et notre filtre les rejetait. Corrigé dans `v1.0.19` : le départ fonctionne, écran verrouillé compris.
 - **Échec restant avec `versionCode` 190 : le même geste n'arrêtait pas la conversation.** Il arrivait, mais l'application le refusait car le son venait de quitter le casque. Corrigé, à revérifier. Le geste « raccrocher » du casque arrête aussi la conversation, à vérifier.
 - Arrêt à la voix pendant une conversation Live : réussi (`versionCode` 190).
+- Avec `versionCode` 220, installé **par-dessus** le 190 : clé, réglages et veille conservés. Première mise à jour constatée sur un vrai téléphone.
+- Geste du casque Sony avec `versionCode` 220 : glisser vers l'avant démarre, double-tap arrête, téléphone verrouillé compris. C'est le fonctionnement du casque : hors conversation, son double-tap envoie « Lecture », que l'application ignore ; en conversation, il raccroche, et le glissé n'envoie rien.
+- **À expliquer : application fermée par le téléphone** à 14:06, 14:47 et 14:52 (code 13). Le journal notera désormais le motif donné par le système.
 - `gemini-4-live`, choisi dans les réglages : conversation réussie (rapporté par le mainteneur, `versionCode` 190).
 - Photo simulée : `CAPTURE_FAILURE`, cause non vérifiée, sans effet sur les conversations.
 

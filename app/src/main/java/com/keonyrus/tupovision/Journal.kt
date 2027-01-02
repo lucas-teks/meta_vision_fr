@@ -78,7 +78,7 @@ object Journal {
   fun attach(context: Context) {
     file = File(context.filesDir, "journal.txt")
     add(Ev.APP_START, "${BuildConfig.VERSION_CODE} $VARIANT ${BuildConfig.COMMIT}")
-    previousExit(context)
+    previousExits(context)
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       runCatching {
@@ -89,24 +89,37 @@ object Journal {
     }
   }
 
-  /** Tells a battery manager kill from a crash, without ADB. */
-  private fun previousExit(context: Context) {
+  /**
+   * Tells a battery manager kill from a crash, without ADB. Android keeps the last few ends of the
+   * process with the words of whoever caused them, so those missed by an earlier version show too.
+   */
+  private fun previousExits(context: Context) {
     runCatching {
-      val last = context.getSystemService(ActivityManager::class.java)
-          .getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return
-      val reason = when (last.reason) {
-        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "plantage"
-        ApplicationExitInfo.REASON_ANR -> "ne répondait plus"
-        ApplicationExitInfo.REASON_LOW_MEMORY -> "mémoire insuffisante"
-        ApplicationExitInfo.REASON_USER_REQUESTED -> "fermée par l'utilisateur ou le système"
-        ApplicationExitInfo.REASON_USER_STOPPED -> "utilisateur arrêté"
-        ApplicationExitInfo.REASON_SIGNALED -> "tuée, signal ${last.status}"
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "consommation excessive"
-        ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "permission modifiée"
-        else -> "code ${last.reason}"
+      val memory = context.getSharedPreferences("journal", Context.MODE_PRIVATE)
+      val seen = memory.getLong("exit_seen", 0L)
+      val exits = context.getSystemService(ActivityManager::class.java)
+          .getHistoricalProcessExitReasons(context.packageName, 0, 12).filter { it.timestamp > seen }
+      if (exits.isEmpty()) return
+      memory.edit().putLong("exit_seen", exits.maxOf { it.timestamp }).apply()
+      exits.sortedBy { it.timestamp }.forEach {
+        add(Ev.PREVIOUS_EXIT, "${clock.format(Date(it.timestamp))}, ${exitReason(it)}, " +
+            "priorité ${it.importance}" + (it.description?.let { words -> ", $words" } ?: ""))
       }
-      add(Ev.PREVIOUS_EXIT, "$reason, ${clock.format(Date(last.timestamp))}")
     }
+  }
+
+  private fun exitReason(exit: ApplicationExitInfo): String = when (exit.reason) {
+    ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "plantage"
+    ApplicationExitInfo.REASON_ANR -> "ne répondait plus"
+    ApplicationExitInfo.REASON_LOW_MEMORY -> "mémoire insuffisante"
+    ApplicationExitInfo.REASON_USER_REQUESTED -> "fermée par l'utilisateur ou le système"
+    ApplicationExitInfo.REASON_USER_STOPPED -> "utilisateur arrêté"
+    ApplicationExitInfo.REASON_SIGNALED -> "tuée, signal ${exit.status}"
+    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "consommation excessive"
+    ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "permission modifiée"
+    ApplicationExitInfo.REASON_OTHER -> "fermée par le téléphone"
+    16 -> "mise à jour"  // REASON_PACKAGE_UPDATED, newer than the oldest Android supported here.
+    else -> "code ${exit.reason}"
   }
 
   fun add(event: Ev, detail: String = "") {
