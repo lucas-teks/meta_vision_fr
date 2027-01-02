@@ -79,4 +79,11 @@ class TriggersTest {
     assertEquals("HTTP 429 code 1008, 720x1280", Journal.clean("HTTP 429  code 1008, 720x1280"))
     assertTrue(Journal.clean("x".repeat(900)).length <= 160)
   }
+
+  @Test fun bluetoothKeysWithoutATimeAreAccepted() {
+    assertTrue(freshKey(0L, 5_000_000L))
+    assertTrue(freshKey(4_999_000L, 5_000_000L))
+    assertFalse(freshKey(4_990_000L, 5_000_000L))
+    assertFalse(freshKey(5_001_000L, 5_000_000L))
+  }
 }

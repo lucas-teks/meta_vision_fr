@@ -28,6 +28,7 @@ enum class Ev(val label: String) {
   LINK_DOWN("Lunettes déconnectées"),
   GLASSES("État des lunettes"),
   TRIGGER("Déclencheur"),
+  KEY("Touche reçue"),
   GESTURE("Geste reçu"),
   GESTURE_IGNORED("Geste ignoré"),
   RETRY("Nouvel essai"),
@@ -35,6 +36,7 @@ enum class Ev(val label: String) {
   ANNOUNCE("Annonce"),
   TALK_BEGIN("Conversation demandée"),
   TALK_READY("Conversation active"),
+  STOP_ASKED("Arrêt demandé"),
   TALK_END("Conversation terminée"),
   CAMERA("Caméra"),
   AUDIO("Audio"),
@@ -44,6 +46,9 @@ enum class Ev(val label: String) {
   PROBLEM("Problème"),
   TEST("Test"),
 }
+
+/** The simulation app is built together with the main one and would otherwise carry its name. */
+val VARIANT: String = if (Simulation.ENABLED) "SIMULATION" else BuildConfig.VARIANT
 
 /**
  * The exportable log. Kept across restarts because Android may kill the app before anyone looks.
@@ -72,7 +77,7 @@ object Journal {
 
   fun attach(context: Context) {
     file = File(context.filesDir, "journal.txt")
-    add(Ev.APP_START, "${BuildConfig.VERSION_CODE} ${BuildConfig.VARIANT} ${BuildConfig.COMMIT}")
+    add(Ev.APP_START, "${BuildConfig.VERSION_CODE} $VARIANT ${BuildConfig.COMMIT}")
     previousExit(context)
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->

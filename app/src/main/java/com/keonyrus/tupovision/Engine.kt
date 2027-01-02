@@ -1227,6 +1227,7 @@ object Engine {
 
   private fun openMedia() {
     val listening = MediaWatch.listenForNext(app)
+    if (listening && !_state.value.compatibility) MediaWatch.claimKeys(app)
     refreshMedia(listening)
   }
 
@@ -1376,6 +1377,7 @@ object Engine {
     }
     val settings = _state.value
     if (decision == Arbiter.Decision.STOP) {
+      Journal.add(Ev.STOP_ASKED, trigger.name)
       if (settings.compatibility && settings.soundSigns) signals.play(Sound.STOPPED)
       send(StandbyEvent.StopAsked)
       return true
@@ -1891,7 +1893,7 @@ object Engine {
       }
       val image = withTimeoutOrNull(23_000L) {
         StillCapture.take(selector, _state.value.fullResolution, stageChanged)
-      } ?: error("Camera timed out. Try Quick snapshot in Camera settings")
+      } ?: error("Pas de photo. Essayez le réglage « Photo par courte vidéo »")
       return withContext(Dispatchers.Default) {
         Frames.photoToJpeg(image) ?: error("The photo could not be decoded")
       }
@@ -2207,7 +2209,10 @@ object Engine {
         }
       }
       when (decision.next) {
-        LiveEnd.Next.FINISH -> send(StandbyEvent.StopAsked)
+        LiveEnd.Next.FINISH -> {
+          Journal.add(Ev.STOP_ASKED, "Gemini, $reason")
+          send(StandbyEvent.StopAsked)
+        }
         LiveEnd.Next.FAIL -> fail(decision.problem, reason)
         LiveEnd.Next.RETRY -> {
           liveAttempt++
